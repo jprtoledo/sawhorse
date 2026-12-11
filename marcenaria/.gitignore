@@ -1,0 +1,4 @@
+# A biblioteca de móveis (repositório privado jprtoledo/moveis-biblioteca): nunca no fork público.
+biblioteca/
+# Pacotes originais baixados do Hellomob (cache do sincronizador).
+.cache/

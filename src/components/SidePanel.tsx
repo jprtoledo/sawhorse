@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { CutListPane, type CutListPaneProps } from "./CutListPane";
 import type { CreditsHandle } from "../credits/useCredits";
 import type { RenderPasses } from "../render/passes";
@@ -14,7 +14,7 @@ import { TagsPane, type TagsPaneProps } from "./TagsPane";
 // Tags panes (lane 5), the Cut list (lane 7) and the Render pane (lane 8) are all live;
 // Materials and Styles (with the sun) came in lane 10.
 
-export type PaneId = "outliner" | "tags" | "cutlist" | "materials" | "styles" | "render" | "plugins";
+export type PaneId = "outliner" | "tags" | "cutlist" | "materials" | "styles" | "render" | "plugins" | "marcenaria"; // fork: marcenaria
 
 /** Lane 20b: the panel's usual width (px), 360 (the mock's 300 left the Cut list's Part
  * column about 35 px); wider or narrower by dragging its left edge (or the arrow keys on it),
@@ -69,6 +69,7 @@ const TABS: { id: PaneId; label: string; glyph?: boolean }[] = [
   { id: "styles", label: "Styles" },
   { id: "render", label: "Render" },
   { id: "plugins", label: "Plugins", glyph: true },
+  { id: "marcenaria", label: "Marcenaria" }, // fork: marcenaria
 ];
 
 export interface SidePanelProps {
@@ -93,9 +94,11 @@ export interface SidePanelProps {
   focusPlugins?: number;
   /** The pane shown changed (the viewport draws grain arrows while the Cut list is open). */
   onPane?: (pane: PaneId) => void;
+  /** O painel da marcenaria (marcenaria/app). */ // fork: marcenaria
+  marcenaria?: ReactNode; // fork: marcenaria
 }
 
-export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, outliner, tags, focusTags = 0, cutlist, materials, styles, focusMaterials = 0, plugins, focusPlugins = 0, onPane }: SidePanelProps) {
+export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, outliner, tags, focusTags = 0, cutlist, materials, styles, focusMaterials = 0, plugins, focusPlugins = 0, onPane, marcenaria }: SidePanelProps) {
   const [pane, setPane] = useState<PaneId>("outliner");
   // Lane 20: the panel's width, dragged on its left edge or set by the Cut list's Wide.
   const [width, setWidthState] = useState(() => clampSideWidth(storedSideWidth(), windowWidth()));
@@ -277,6 +280,11 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
           Plugins <small>sandboxed, with permissions</small>
         </h3>
         <PluginsPane {...plugins} />
+      </section>
+
+      {/* fork: marcenaria */}
+      <section className="pane" id="pane-marcenaria" role="tabpanel" aria-labelledby="tab-marcenaria" hidden={pane !== "marcenaria"}>
+        {marcenaria}
       </section>
     </aside>
   );

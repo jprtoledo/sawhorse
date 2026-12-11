@@ -1,0 +1,59 @@
+/* Painel Marcenaria (marcenaria/app/Painel.tsx). Usa as cores do Sawhorse (styles/tokens.css). */
+.mc { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.mc-abas { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.mc-abas button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 2px; color: var(--muted); cursor: pointer; font: inherit; }
+.mc-abas button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.mc-abas button:disabled { opacity: .4; cursor: default; }
+.mc-busca { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.mc-linha { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+.mc-linha select { flex: 1; min-width: 0; }
+.mc-check { display: flex; gap: 6px; align-items: center; margin: 4px 0; color: var(--muted); }
+.mc-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.mc-cartao { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--fg); text-align: center; line-height: 1.2; }
+.mc-cartao:hover { border-color: var(--accent); }
+.mc-cartao img, .mc-semimg { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 4px; display: block; }
+.mc-cabeca { display: flex; gap: 8px; align-items: center; }
+.mc-cabeca img { width: 56px; height: 56px; object-fit: contain; background: #fff; border-radius: 4px; border: 1px solid var(--line); }
+.mc-cabeca > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mc-cabeca small { color: var(--muted); }
+.mc-nome { font: inherit; font-weight: 600; font-size: 14px; width: 100%; box-sizing: border-box; }
+.mc-secao { border-top: 1px solid var(--line); padding: 4px 0; }
+.mc-secao > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.mc-campo { display: grid; grid-template-columns: 1fr minmax(110px, 46%); gap: 6px; align-items: center; margin: 3px 0; }
+.mc-campo > span { color: var(--fg); line-height: 1.2; }
+.mc-campo small { color: var(--muted); }
+.mc-campo select, .mc-campo input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; }
+.mc-sub { padding-left: 12px; }
+.mc-alterado > span { color: var(--accent); }
+.mc-voltar { margin-left: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; }
+.mc-mm { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.mc-mm input { flex: 1; text-align: right; }
+.mc-aviso { color: var(--warn); margin: 4px 0; }
+.mc-botoes { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.mc-primario { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
+.mc-escolha { width: 100%; margin-bottom: 6px; }
+.mc-trilha { font-size: 12px; color: var(--muted); margin: 6px 0; line-height: 1.6; }
+.mc-trilha button { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.mc-trilha b { color: var(--fg); }
+.mc-vao { margin-bottom: 4px; }
+.mc-ir { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 2px 0; }
+.mc-herdado { color: var(--muted); font-style: italic; }
+.mc-material { border-left: 2px solid var(--line); padding-left: 8px; margin: 6px 0; }
+.mc-tabela { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mc-tabela td, .mc-tabela th { border-bottom: 1px solid var(--line); padding: 2px 4px; text-align: left; vertical-align: top; }
+.mc-tabela th { color: var(--muted); font-weight: 500; }
+.mc-num { text-align: right !important; white-space: nowrap; }
+.mc-desenho { width: 100%; max-height: 260px; display: block; margin: 4px 0 8px; }
+.mc-d-peca { fill: var(--face-side); stroke: var(--edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mc-d-vao rect { fill: transparent; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.mc-d-vao text { fill: var(--accent); font-weight: 600; }
+.mc-d-vao.ocupado { cursor: pointer; }
+.mc-d-vao.ocupado rect { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke-dasharray: none; }
+.mc-d-vao.ocupado:hover rect { fill: color-mix(in srgb, var(--accent) 25%, transparent); }
+.mc-lista { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
+.mc-lista li { margin: 2px 0; }
+.mc-x { color: var(--warn); font-weight: 600; }
+.mc-vista { display: flex; justify-content: space-between; align-items: center; }
+.mc-sub { margin: 2px 0; }
+.mc-sub > summary { cursor: pointer; font-size: 12px; padding: 2px 0; }
+.mc-tabela th { text-align: left; font-weight: 600; font-size: 11px; opacity: 0.8; }

@@ -91,6 +91,7 @@ import type { ActiveRef } from "./components/MaterialsPane";
 import type { LibraryEntry, MaterialInfo, Shadows } from "./kernel/types";
 import { compactStyle, fullStyle, gridAfterScene, gridShown, materialNameFor, sniffImage, texturePathFor, toBase64, type FullStyle } from "./lib/looks";
 import { usePlugins } from "./plugins/usePlugins";
+import { useMarcenaria } from "../marcenaria/app"; // fork: marcenaria
 import { pickFile as pickAnyFile } from "./io/files";
 import type { AppBridge } from "./plugins/manager";
 // Lane 12: section planes.
@@ -1730,6 +1731,7 @@ export function App() {
   const showPlugins = useCallback(() => setFocusPlugins((n) => n + 1), []);
   const plugins = usePlugins({ bridge: pluginBridge, toolHost: host, scene, selection, toolId, units, showPane: showPlugins });
   pluginsRef.current = plugins;
+  const marcenaria = useMarcenaria({ ponte: pluginBridge, doc: () => plugins.manager.doc, scene, selection }); // fork: marcenaria
 
   const onPointer = useCallback((p: ViewportPointer) => {
     // Lane 30: a left press the camera controller took (the Orbit or Pan tool, Alt where the
@@ -3523,6 +3525,7 @@ export function App() {
         onPane={setPane}
         plugins={plugins.pane}
         focusPlugins={focusPlugins}
+        marcenaria={marcenaria.pane /* fork: marcenaria */}
         cutlist={{
           list: cutList,
           problem: cutProblem ?? (kernelState === "missing" || kernelState === "error" ? "The cut list is worked out by the kernel, which is not loaded." : null),

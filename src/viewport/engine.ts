@@ -920,7 +920,7 @@ export class ViewportEngine {
     const softProfiles = !!sets && sets.soft.length > 0;
     const need = !!mesh && e.edges && (e.profiles || e.extensions || e.endpoints || showSoft || softProfiles);
     const cam = this.camera;
-    const key = need ? `${cam.position.toArray().join()}|${(cam as THREE.OrthographicCamera).zoom}|${this.size.w}x${this.size.h}|${mesh?.edges.length}|${this.sectionKey}` : "";
+    const key = need ? `${cam.position.toArray().join()}|${(cam as THREE.OrthographicCamera).zoom}|${this.size.w}x${this.size.h}|${mesh?.edges.length}|${this.sectionKey}` : "none"; // fork: marcenaria ("" is the reset value: an emptied model kept its old silhouettes)
     if (key === this.styledEdgesKey) return;
     this.styledEdgesKey = key;
     for (const c of [...this.styledEdges.children]) disposeObject(c);

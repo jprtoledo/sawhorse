@@ -1,0 +1,544 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hellomob-modulo.schema.json",
+  "title": "Módulo Hellomob (processador 2.0.0)",
+  "description": "Formato do JSON dentro de cada pacote da biblioteca Hellomob (https://biblioteca.hellomob.com.br/modulos/<pacote>.zip e /submodulos/<pacote>.zip). O schema foi obtido por engenharia reversa de 13 módulos e 12 submódulos (dez/2026). Descrições marcadas com (inferido) são dedução pelo uso e não estão confirmadas.\n\nCONVENÇÕES GERAIS\n- Unidades: milímetros. Ângulos em graus.\n- Eixos do módulo: X = largura, Y = profundidade (y=0 é o plano da frente e cresce para o fundo; portas ficam em y negativo), Z = altura (cresce para cima).\n- 'direita'/'esquerda' são os lados do próprio móvel: a lateral direita fica em x=0, ou seja, à ESQUERDA de quem olha o móvel de frente (inferido pela posição das laterais).\n- Nomes de lados: afrente, atras, direita, esquerda, acima, abaixo.\n- Quase todo valor pode ser uma Expressao (veja $defs/Expressao).\n\nORDEM DE AVALIAÇÃO\n'm' (valores fixos/herdados) -> 'd' (valor padrão ou escolhido pelo usuário) -> 'r' -> itens na ordem de 's' (a=auxiliar, p=peça, e=ferragem, t=tratamento, v=vão, g=grupo). As expressões se referenciam de forma preguiçosa ('p.x.espessura' dentro de 'p.x.lenx'), então um avaliador com memoização por campo resolve qualquer ordem.",
+  "type": "object",
+  "required": ["extra", "m", "c", "f", "d", "r", "p", "a", "s"],
+  "properties": {
+    "extra": {
+      "description": "Metadados do pacote.",
+      "type": "object",
+      "properties": {
+        "processador": { "type": "string", "description": "Versão do motor que interpreta o arquivo. Visto: \"2.0.0\"." },
+        "tipo": { "$ref": "#/$defs/TipoEncaixe", "description": "Só em submódulos: como o submódulo se encaixa no módulo pai." }
+      }
+    },
+
+    "m": { "$ref": "#/$defs/Modulo" },
+
+    "c": {
+      "description": "Categorias de CHAPA (aplicações). A chave é o nome da aplicação usada em p.*.aplicacao (corpo, tamponamento, fundo, frentes, divisoria, prateleira, gavetas, fundogavetas, frentesgavetas, travessas, molduraprovencal, encosto, fechamento...). Para cada aplicação, 'm' traz chapa_<aplicacao>, espessura_chapa_<aplicacao> e textura_chapa_<aplicacao>.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["nome", "espessuras"],
+        "properties": {
+          "nome": { "$ref": "#/$defs/I18n" },
+          "espessuras": {
+            "type": "object",
+            "description": "Espessuras de chapa permitidas para a aplicação.",
+            "properties": {
+              "mm": { "type": "array", "items": { "type": "number" } },
+              "in": { "type": "array", "items": { "type": "string" }, "description": "Frações de polegada, ex.: \"3/4\"." }
+            }
+          },
+          "preenchimento_automatico": { "type": "boolean", "description": "(inferido) Se a chapa/textura desta aplicação é preenchida automaticamente a partir do padrão do projeto." },
+          "rotacionar": { "$ref": "#/$defs/Expressao", "description": "Se o veio da textura pode/deve ser girado (ex.: 'r.sentido_veio_frentes == \"true\"')." },
+          "faces": { "type": "array", "items": { "type": "integer" }, "description": "(inferido) Índices das faces da chapa que recebem a textura/acabamento. Vistos [0,2] e [1]." }
+        }
+      }
+    },
+
+    "f": {
+      "description": "Categorias de FITA DE BORDA, com as mesmas chaves de 'c'. Para cada uma, 'm' traz fita_<aplicacao>, espessura_fita_<aplicacao> e textura_fita_<aplicacao>.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "nome": { "$ref": "#/$defs/I18n" },
+          "espessuras": { "type": "array", "items": { "type": "number" }, "description": "Espessuras de fita permitidas (mm), ex.: 0.4, 1, 2." }
+        }
+      }
+    },
+
+    "d": {
+      "description": "DEFINIÇÕES: parâmetros editáveis pelo usuário (a interface de configuração). A chave é o nome do parâmetro, que aparece nas expressões como d.<nome> (normalmente repassado por r.<nome>). O catálogo global definicoes.json tem 819 desses.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Definicao" }
+    },
+
+    "r": {
+      "description": "REGRAS/variáveis derivadas, referenciadas como r.<nome>. Normalmente repassam m.* e d.* ('m.chapa_corpo', 'd.altura_saia_mesa') e definem constantes e cálculos ('distancia_minima_furo_frontal': 22). É aqui que o módulo concentra as regras construtivas.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Expressao" }
+    },
+
+    "a": {
+      "description": "AUXILIARES: caixas de referência que não são produzidas (ex.: ref_tampo, caixa, ref_interna, ref_frentes, ref_gaveta). Servem de base para posicionar peças, vãos e frentes. Referenciadas como a.<nome>.<campo>. Um valor string (ex.: \"a.ref_interna\") é um apelido para outra auxiliar.",
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string", "description": "Apelido: a auxiliar é a mesma que a indicada." },
+          { "$ref": "#/$defs/Auxiliar" }
+        ]
+      }
+    },
+
+    "p": {
+      "description": "PEÇAS: cada entrada é uma peça de chapa (caixa retangular) que vai para o plano de corte. Referenciadas como p.<nome>.<campo>.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Peca" }
+    },
+
+    "e": {
+      "description": "ELEMENTOS/FERRAGENS posicionados no módulo (corrediças, dobradiças, calços, puxadores, perfis, ponteiras, espaçadores). Cada um escolhe um componente da lista conforme 'condicao' e fabricante. O componente escolhido fica acessível como e.<nome>.componente (ex.: e.corredica_referencia.componente.props.primeiro_furo_lateral).",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Elemento" }
+    },
+
+    "t": {
+      "description": "TRATAMENTOS/usinagens especiais que modificam uma ou mais peças: usinagem de perfil de LED, puxador travessa, puxador cava, estilo de porta (provençal), máscara de forno.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "tipo": { "$ref": "#/$defs/Expressao", "description": "Tipo do tratamento, ex.: 'usinagem_led', 'puxador_travessa', 'mascara_forno', r.tipo_puxador_cava, r.estilo_porta." },
+          "principal": { "type": "string", "description": "Peça principal que recebe o tratamento." },
+          "pecas": {
+            "type": "array",
+            "description": "Peças envolvidas: o nome da peça, ou um objeto com id e offsetEdges.",
+            "items": {
+              "oneOf": [
+                { "type": "string" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "offsetEdges": { "type": "array", "items": { "$ref": "#/$defs/Lado" }, "description": "(inferido) Bordas da peça que são deslocadas/recortadas pelo tratamento." }
+                  }
+                }
+              ]
+            }
+          },
+          "condicao": { "$ref": "#/$defs/Expressao" }
+        }
+      }
+    },
+
+    "v": {
+      "description": "VÃOS: espaços internos do módulo onde o usuário pode inserir submódulos (prateleiras, gavetas, cabideiros...). Só existem nos módulos com m.vaos = true.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Vao" }
+    },
+
+    "g": {
+      "description": "GRUPOS DE FRENTES: modos de cobrir os vãos com submódulos externos (portas, frentes de gaveta). Cada chave (ex.: coluna_1, aereo) tem variantes (total, individual, inferior_meio...), cada uma com uma lista de agrupamentos (as áreas de frente).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "tipo": { "$ref": "#/$defs/TipoEncaixe" },
+            "nome": { "$ref": "#/$defs/I18n" },
+            "condicao": { "$ref": "#/$defs/Expressao", "description": "Quando esta variante está disponível. Pode consultar v.<vao>.hash (o submódulo inserido no vão)." },
+            "agrupamentos": { "type": "array", "items": { "$ref": "#/$defs/Vao" } }
+          }
+        }
+      }
+    },
+
+    "o": {
+      "description": "OUTROS componentes avulsos, que não estão presos a um ponto de uma peça: pés metálicos, tubo de cabideiro e seus suportes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Tipo do componente, ex.: pe_metalico_cromado, tubo_cabideiro." },
+          "obs": { "type": "string", "description": "Identificador legível da instância." },
+          "x": { "$ref": "#/$defs/Expressao" }, "y": { "$ref": "#/$defs/Expressao" }, "z": { "$ref": "#/$defs/Expressao" },
+          "rotx": { "$ref": "#/$defs/Expressao" }, "roty": { "$ref": "#/$defs/Expressao" }, "rotz": { "$ref": "#/$defs/Expressao" },
+          "condicao": { "$ref": "#/$defs/Expressao" },
+          "extra": { "$ref": "#/$defs/Extra" },
+          "componentes": { "type": "array", "items": { "$ref": "#/$defs/Componente" } }
+        }
+      }
+    },
+
+    "i": {
+      "description": "INFORMAÇÕES somente leitura exibidas ao usuário (largura interna, profundidade interna...).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "obs": { "type": "string", "description": "Identificador." },
+          "nome": { "$ref": "#/$defs/I18n" },
+          "valor": { "$ref": "#/$defs/Expressao" },
+          "tipo": { "enum": ["medida", "texto", "quantidade"] },
+          "condicao": { "$ref": "#/$defs/Expressao" }
+        }
+      }
+    },
+
+    "n": {
+      "description": "NOTIFICAÇÕES de validação mostradas quando 'condicao' é verdadeira.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "obs": { "type": "string" },
+          "tipo": { "enum": ["aviso", "impedimento"], "description": "aviso = só informa; impedimento = configuração inválida (bloqueia a produção, inferido)." },
+          "titulo": { "$ref": "#/$defs/I18n" },
+          "mensagem": { "$ref": "#/$defs/I18n" },
+          "condicao": { "$ref": "#/$defs/Expressao" }
+        }
+      }
+    },
+
+    "s": {
+      "description": "SEQUÊNCIA de processamento. Cada item tem uma única chave indicando a seção e o nome do item: {\"a\":...}, {\"p\":...}, {\"e\":...}, {\"t\":...}, {\"v\":...}, {\"g\":...}. Pode citar nomes que não existem na seção (ex.: 'ref_pes' na mesa em L), que devem ser ignorados.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 1,
+        "propertyNames": { "enum": ["a", "p", "e", "t", "v", "g"] },
+        "additionalProperties": { "type": "string" }
+      }
+    }
+  },
+
+  "$defs": {
+    "Expressao": {
+      "description": "Valor literal ou expressão JavaScript em texto. Strings com aspas internas são literais de texto (\"'corpo'\" vale corpo). Contexto disponível: m, d, r, a, p, e, v, g (seções do módulo); extra (o 'extra' do ponto ou elemento, dentro de componentes); fabricante (fabricante escolhido por categoria de ferragem, ex.: fabricante.parafuso == \"generico\"; veja fabricantes.json). Sintaxe vista: + - * / %, comparações (== != === !== < <= > >=), && || !, ternário ? :, idioma 'cond && a || b' como if/else, Math.floor/round/ceil, literais de array com .includes(), true/false/null. Um campo ausente ou null equivale a falso/0.",
+      "type": ["string", "number", "boolean", "null"]
+    },
+    "I18n": {
+      "type": "object",
+      "description": "Texto traduzido.",
+      "properties": { "pt": { "type": "string" }, "es": { "type": "string" }, "en": { "type": "string" } }
+    },
+    "Lado": { "enum": ["afrente", "atras", "direita", "esquerda", "acima", "abaixo"] },
+    "TipoEncaixe": {
+      "enum": ["interno", "externo", "interno_externo"],
+      "description": "interno = ocupa um vão por dentro (prateleiras, gavetas internas, cabideiro); externo = cobre a frente (portas, frentes de gaveta, basculante), inserido via g; interno_externo = ocupa o vão e também tem frente (gaveteiro com frentes). Os vãos usam v.<vao>.hash.tipo para saber o que já foi inserido."
+    },
+
+    "Modulo": {
+      "description": "Dados do MÓDULO: identificação, dimensões totais e materiais padrão. É o ponto de partida das expressões (m.<campo>). Num submódulo, x/y/z/len*, espessura_* e recobrimento_* vêm do vão ou agrupamento onde ele foi inserido.",
+      "type": "object",
+      "properties": {
+        "nome": { "$ref": "#/$defs/I18n" },
+        "descricao": { "$ref": "#/$defs/I18n", "description": "Descrição + palavras-chave (depois da quebra de linha)." },
+        "imagem": {
+          "type": "object",
+          "properties": {
+            "capa": { "type": "string", "description": "Caminho relativo à biblioteca: modulos/<id>.png" },
+            "raiox": { "type": ["string", "null"], "description": "Imagem em 'raio-x' mostrando as peças internas." }
+          }
+        },
+        "classe": { "enum": ["modulo", "vao", "grupo"], "description": "modulo = móvel completo; vao = submódulo para vão interno (prateleiras, gavetas); grupo = submódulo de frente (portas)." },
+        "tipo": { "oneOf": [{ "$ref": "#/$defs/TipoEncaixe" }, { "type": "null" }] },
+        "caixa": { "type": "boolean", "description": "(inferido) O módulo tem uma caixa estrutural (laterais, base, tampo) que outros recursos usam como referência." },
+        "vaos": { "type": "boolean", "description": "O módulo tem vãos (seção v) para receber submódulos." },
+        "puxador": { "type": "boolean", "description": "O módulo é uma frente avulsa com puxador (porta_avulsa, frente_de_gaveta_avulsa)." },
+        "desativar": { "type": ["string", "null"], "description": "Dimensão que o usuário não pode editar, ex.: \"profundidade\"." },
+        "estrutura": { "type": "string", "description": "(inferido) Família estrutural, ex.: caixa_aereo_vaos, estrutura_armario_com_caixas." },
+        "client": { "type": "string", "description": "Metadado editorial (nome do autor/cliente de exemplo). Ignorável." },
+        "furniture": { "type": "string", "description": "Ambiente de exemplo (Cozinha, Sala, Escritório...). Ignorável." },
+        "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+        "lenx": { "type": "number", "description": "Largura total (mm)." },
+        "leny": { "type": "number", "description": "Profundidade total (mm)." },
+        "lenz": { "type": "number", "description": "Altura total (mm)." },
+        "avanco_maximo_direita": { "type": "number" }, "avanco_maximo_esquerda": { "type": "number" },
+        "avanco_maximo_acima": { "type": "number" }, "avanco_maximo_abaixo": { "type": "number" }
+      },
+      "patternProperties": {
+        "^chapa_[a-z_]+$": { "type": "integer", "description": "Código da chapa (material) no catálogo do CorteCloud, por aplicação. Ex.: 909, 2486, 8492." },
+        "^espessura_chapa_[a-z_]+$": { "type": "number", "description": "Espessura da chapa da aplicação (mm)." },
+        "^textura_chapa_[a-z_]+$": { "type": "string", "description": "Imagem da textura da chapa (texturas.json), ex.: branco.jpg." },
+        "^fita_[a-z_]+$": { "type": "integer", "description": "Código da fita de borda da aplicação." },
+        "^espessura_fita_[a-z_]+$": { "type": "number", "description": "Espessura da fita (mm)." },
+        "^textura_fita_[a-z_]+$": { "type": "string" },
+        "^espessura_(direita|esquerda|acima|abaixo)$": { "type": "number", "description": "Submódulo: espessura da peça vizinha em cada lado do vão (para encaixar ferragens e recobrimentos)." },
+        "^recobrimento_(direita|esquerda|acima|abaixo)$": { "type": "number", "description": "Submódulo de frente: quanto a frente avança sobre a estrutura em cada lado (mm). Negativo = frente embutida." }
+      }
+    },
+
+    "Definicao": {
+      "description": "Um parâmetro editável.",
+      "type": "object",
+      "required": ["nome", "tipo", "valor"],
+      "properties": {
+        "nome": { "$ref": "#/$defs/I18n" },
+        "categoria": { "$ref": "#/$defs/I18n", "description": "Aba ou grupo na interface (Básicas, Aplicação de fitas, Dispositivos de montagem...)." },
+        "descricao": { "type": "string" },
+        "imagem": { "type": "string", "description": "Ilustração do parâmetro." },
+        "tipo": {
+          "description": "medida = número em mm; quantidade = número inteiro (ou texto como 'automatico'); texto = escolha entre opções. Há erros de digitação nos dados ('qiantidade') e valores false.",
+          "type": ["string", "boolean"]
+        },
+        "valor": { "type": ["string", "number", "boolean"], "description": "Valor padrão." },
+        "minimo": { "type": ["number", "null"] },
+        "maximo": { "type": ["number", "null"] },
+        "opcoes": {
+          "type": "array",
+          "description": "Valores possíveis (vazio = livre).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nome": { "$ref": "#/$defs/I18n" },
+              "valor": { "type": ["string", "number", "boolean"] },
+              "imagem": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "ocultar": { "$ref": "#/$defs/Expressao", "description": "Esconde o campo quando verdadeiro (pode depender de outros d.*)." },
+        "heranca": { "type": "boolean", "description": "Num submódulo: o valor vem do módulo pai, do parâmetro de mesmo nome." },
+        "preferencia": { "type": "boolean", "description": "(inferido) O valor pode ser salvo como preferência padrão do usuário." }
+      }
+    },
+
+    "Caixa": {
+      "type": "object",
+      "properties": {
+        "x": { "$ref": "#/$defs/Expressao", "description": "Canto mínimo da caixa (mm, coordenadas do módulo)." },
+        "y": { "$ref": "#/$defs/Expressao" },
+        "z": { "$ref": "#/$defs/Expressao" },
+        "lenx": { "$ref": "#/$defs/Expressao", "description": "Tamanho em X." },
+        "leny": { "$ref": "#/$defs/Expressao" },
+        "lenz": { "$ref": "#/$defs/Expressao" }
+      }
+    },
+
+    "Auxiliar": {
+      "description": "Caixa de referência e valores derivados dela. Além de x/y/z/len*, qualquer campo extra vira a.<nome>.<campo>.",
+      "allOf": [{ "$ref": "#/$defs/Caixa" }],
+      "type": "object",
+      "properties": {
+        "espessura_direita": { "$ref": "#/$defs/Expressao", "description": "Espessura da peça que limita a referência deste lado." },
+        "espessura_esquerda": { "$ref": "#/$defs/Expressao" },
+        "espessura_acima": { "$ref": "#/$defs/Expressao" },
+        "espessura_abaixo": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_direita": { "$ref": "#/$defs/Expressao", "description": "Quanto a frente cobre a estrutura deste lado." },
+        "recobrimento_esquerda": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_acima": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_abaixo": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_afrente": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_atras": { "$ref": "#/$defs/Expressao" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/Expressao" }
+    },
+
+    "Peca": {
+      "description": "Peça de chapa. A caixa (x,y,z,lenx,leny,lenz) está em coordenadas do módulo; uma das dimensões é a espessura.",
+      "allOf": [{ "$ref": "#/$defs/Caixa" }],
+      "type": "object",
+      "properties": {
+        "nome": { "$ref": "#/$defs/I18n" },
+        "aplicacao": { "$ref": "#/$defs/Expressao", "description": "Chave de 'c'/'f' (ex.: 'corpo', 'frentes'): define chapa, fita e textura." },
+        "espessura": { "$ref": "#/$defs/Expressao", "description": "Espessura da chapa (mm). Uma das len* repete este valor." },
+        "produzir": { "$ref": "#/$defs/Expressao", "description": "Quantidade de cópias a produzir. 0 = a peça não existe nesta configuração. Pode ser > 1 (travessas, prateleiras) junto com repeticao*." },
+        "repeticaox": { "$ref": "#/$defs/Expressao", "description": "Passo entre cópias em X quando produzir > 1 (mm)." },
+        "repeticaoy": { "$ref": "#/$defs/Expressao" },
+        "repeticaoz": { "$ref": "#/$defs/Expressao" },
+        "espac": { "$ref": "#/$defs/Expressao", "description": "Espaçamento calculado entre cópias, usado pelas repetições." },
+        "sentido_veio": { "$ref": "#/$defs/Expressao", "description": "Dimensão que segue o veio: 'lenx', 'leny' ou 'lenz'." },
+        "ignorar_veio": { "type": "boolean", "description": "Se o otimizador de corte pode girar a peça." },
+        "eixo_x": { "$ref": "#/$defs/Expressao", "description": "(inferido) Lado do módulo para onde aponta o eixo X local da peça; define a orientação no desenho e na furação." },
+        "face_interna": { "$ref": "#/$defs/Expressao", "description": "Lado do módulo para onde olha a face interna da peça (lado de furação/montagem)." },
+        "face_dispositivo": { "$ref": "#/$defs/Expressao", "description": "Face onde ficam os dispositivos (ex.: minifix na face externa)." },
+        "fita_afrente": { "$ref": "#/$defs/Expressao", "description": "Recebe fita na borda voltada para a frente do módulo. null/false = sem fita." },
+        "fita_atras": { "$ref": "#/$defs/Expressao" },
+        "fita_direita": { "$ref": "#/$defs/Expressao" },
+        "fita_esquerda": { "$ref": "#/$defs/Expressao" },
+        "fita_acima": { "$ref": "#/$defs/Expressao" },
+        "fita_abaixo": { "$ref": "#/$defs/Expressao" },
+        "engrosso": { "$ref": "#/$defs/Expressao", "description": "Nome da peça com que esta forma um engrosso (duas chapas coladas para parecer mais grossa). null = não engrossada." },
+        "uniao": { "$ref": "#/$defs/Expressao", "description": "Grupo de união com outras peças (ex.: 'puxador_travessa')." },
+        "montagem": { "$ref": "#/$defs/Expressao", "description": "'dentro' ou 'fora': se a peça fica entre as laterais ou sobre elas." },
+        "dispositivo": { "$ref": "#/$defs/Expressao", "description": "Ferragem de montagem: cavilha, minifix, minifix_cavilha, parafuso, parafuso_cavilha, vb_35, vb_36, cabineo, cantoneira, sem..." },
+        "dispositivo_divisoria": { "$ref": "#/$defs/Expressao" },
+        "dispositivo_uniao_travessa": { "$ref": "#/$defs/Expressao" },
+        "furo_combinado": { "$ref": "#/$defs/Expressao", "description": "\"sim\" quando o dispositivo combina dois tipos (minifix+cavilha); muda a distribuição dos furos." },
+        "largura_livre": { "$ref": "#/$defs/Expressao", "description": "Comprimento útil da borda para distribuir furos (descontando rasgo de fundo etc.)." },
+        "largura_livre_x": { "$ref": "#/$defs/Expressao" }, "largura_livre_y": { "$ref": "#/$defs/Expressao" }, "largura_livre_z": { "$ref": "#/$defs/Expressao" },
+        "quantidade_furos": { "$ref": "#/$defs/Expressao", "description": "Quantos pontos de fixação por junta (1 a 4), escolhido pela largura livre." },
+        "quantidade_furos_x": { "$ref": "#/$defs/Expressao" }, "quantidade_furos_y": { "$ref": "#/$defs/Expressao" }, "quantidade_furos_z": { "$ref": "#/$defs/Expressao" },
+        "quantidade_furos_uniao_travessa": { "$ref": "#/$defs/Expressao" },
+        "espac_furo_uniao_travessa": { "$ref": "#/$defs/Expressao" },
+        "descasar": { "$ref": "#/$defs/Expressao", "description": "Deslocamento (mm) entre furos de peças que se encontram no mesmo ponto, para não colidirem." },
+        "descasar_furos": { "$ref": "#/$defs/Expressao" },
+        "espessura_direita": { "$ref": "#/$defs/Expressao", "description": "Espessura da peça vizinha neste lado (usada por pontos e auxiliares)." },
+        "espessura_esquerda": { "$ref": "#/$defs/Expressao" },
+        "espessura_acima": { "$ref": "#/$defs/Expressao" },
+        "espessura_abaixo": { "$ref": "#/$defs/Expressao" },
+        "transpasse_direita": { "$ref": "#/$defs/Expressao" },
+        "transpasse_esquerda": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_direita": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_esquerda": { "$ref": "#/$defs/Expressao" },
+        "dobradica_recobrimento": { "$ref": "#/$defs/Expressao" },
+        "fundo": { "$ref": "#/$defs/Expressao", "description": "Gavetas: tipo de fundo resolvido (pregado, rasgado, reforcado...)." },
+        "altura_maxima": { "$ref": "#/$defs/Expressao" },
+        "orientacao": { "$ref": "#/$defs/Expressao", "description": "'h' ou 'v'." },
+        "peso": { "$ref": "#/$defs/Expressao", "description": "Peso estimado (kg), usado no dimensionamento de pistões de porta basculante." },
+        "pontos": { "type": "array", "items": { "$ref": "#/$defs/Ponto" }, "description": "Pontos de furação/fixação desta peça." },
+        "rasgadores": {
+          "type": "array",
+          "description": "RASGOS (canais) usinados na peça, ex.: canal para o fundo. Caixa em coordenadas LOCAIS da peça.",
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/Caixa" }],
+            "type": "object",
+            "properties": { "obs": { "type": "string" }, "condicao": { "$ref": "#/$defs/Expressao" } }
+          }
+        },
+        "esvaziadores": {
+          "type": "object",
+          "description": "REBAIXOS/recortes: volumes removidos da peça (cava de puxador, canal de LED, almofada provençal, recorte para travessa). Caixas em coordenadas locais.",
+          "properties": {
+            "cubos": {
+              "type": "array",
+              "items": {
+                "allOf": [{ "$ref": "#/$defs/Caixa" }],
+                "type": "object",
+                "properties": {
+                  "condicao": { "$ref": "#/$defs/Expressao" },
+                  "auto_esvaziar": { "type": "boolean", "description": "(inferido) Recorte aplicado automaticamente na geometria/usinagem." }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": { "$ref": "#/$defs/Expressao" }
+    },
+
+    "Ponto": {
+      "description": "Ponto de fixação/furação numa peça. Posição e rotação em coordenadas LOCAIS da peça (origem no canto mínimo). Da lista 'componentes' entram os que têm 'condicao' verdadeira, e cada um traz a usinagem (furos) que ele exige.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Função do ponto: fechamento (junta da caixa), apoio (cavilha de apoio), sapatas, uniao_pecas, perfil_led, puxadores_alca, dobradica, pistao..." },
+        "obs": { "type": "string", "description": "Descrição legível (ex.: frente_base_lateral_direita)." },
+        "x": { "$ref": "#/$defs/Expressao" }, "y": { "$ref": "#/$defs/Expressao" }, "z": { "$ref": "#/$defs/Expressao" },
+        "rotx": { "$ref": "#/$defs/Expressao" }, "roty": { "$ref": "#/$defs/Expressao" }, "rotz": { "$ref": "#/$defs/Expressao" },
+        "condicao": { "$ref": "#/$defs/Expressao", "description": "Se o ponto existe (depende da quantidade de furos, dispositivo etc.)." },
+        "extra": { "$ref": "#/$defs/Extra" },
+        "componentes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Componente" },
+          "description": "Catálogo de ferragens possíveis neste ponto (todas as marcas e modelos). É o que deixa os arquivos enormes: para uso próprio basta manter os do fabricante 'generico'."
+        }
+      }
+    },
+
+    "Extra": {
+      "description": "Parâmetros repassados aos componentes, que os leem como extra.<campo>. Campos vistos: dispositivo, espessura, transpasse, modelo_minifix, modelo_cavilha, modelo_parafuso, com_fixador, com_fixador_caneco, com_fixador_calco, comprimento, distancia_entre_furos, lado, tipo, modelo, altura, angulo, peso, tipo_pistao, altura_porta, tipo_dobradica, recobrimento, amortecedor, abertura, movimento, tamanho_y, tamanho_z, tipo_fundo, tipo_trilho, recuo_rasgo, esvaziar, modelo_perfil, modelo_ponteira, posicao, posicao_x, posicao_z, modelo_componente.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Expressao" }
+    },
+
+    "Elemento": {
+      "description": "Ferragem posicionada no módulo (seção e).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Família: corredicas, calcos, dobradicas, puxadores_perfil, ponteiras_perfil, espacadores..." },
+        "x": { "$ref": "#/$defs/Expressao" }, "y": { "$ref": "#/$defs/Expressao" }, "z": { "$ref": "#/$defs/Expressao" },
+        "rotx": { "$ref": "#/$defs/Expressao" }, "roty": { "$ref": "#/$defs/Expressao" }, "rotz": { "$ref": "#/$defs/Expressao" },
+        "inserir": { "$ref": "#/$defs/Expressao", "description": "Quantidade de cópias (ex.: r.numero_gavetas)." },
+        "repeticaox": { "$ref": "#/$defs/Expressao" }, "repeticaoy": { "$ref": "#/$defs/Expressao" },
+        "repeticaoz": { "$ref": "#/$defs/Expressao", "description": "Passo em Z entre as cópias (ex.: altura da frente de gaveta + espaçamento)." },
+        "condicao": { "$ref": "#/$defs/Expressao" },
+        "extra": { "$ref": "#/$defs/Extra" },
+        "componentes": { "type": "array", "items": { "$ref": "#/$defs/Componente" } }
+      }
+    },
+
+    "Componente": {
+      "description": "Uma ferragem concreta (marca/modelo), com geometria para colisão e visualização e a usinagem que ela exige. Coordenadas relativas ao ponto ou elemento que a insere.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "<fabricante>/<modelo>, ex.: generico/cavilha_08x30." },
+        "modelo": { "type": "string", "description": "Arquivo 3D em https://biblioteca.hellomob.com.br/componentes/<modelo> (.gltf)." },
+        "fabricante": { "type": "string" },
+        "tipo": { "type": "string", "description": "Subtipo (ex. de corrediça: oculto, telescopico)." },
+        "condicao": { "$ref": "#/$defs/Expressao", "description": "Quando este componente é o escolhido. Usa 'fabricante.<categoria>' e 'extra.*'." },
+        "x": { "$ref": "#/$defs/Expressao" }, "y": { "$ref": "#/$defs/Expressao" }, "z": { "$ref": "#/$defs/Expressao" },
+        "rotx": { "$ref": "#/$defs/Expressao" }, "roty": { "$ref": "#/$defs/Expressao" }, "rotz": { "$ref": "#/$defs/Expressao" },
+        "sizex": { "type": "number" }, "sizey": { "type": "number" }, "sizez": { "type": "number" },
+        "lenx": { "$ref": "#/$defs/Expressao", "description": "Tamanho variável (perfis, tubos), ex.: extra.comprimento." },
+        "leny": { "$ref": "#/$defs/Expressao" }, "lenz": { "$ref": "#/$defs/Expressao" },
+        "colisivo": { "type": "boolean", "description": "Participa da checagem de colisão." },
+        "props": { "type": "object", "description": "Propriedades técnicas lidas por outras expressões via e.<x>.componente.props (tamanho_peca, primeiro_furo_lateral, desconto_lateral_trilho, recobrimento_maximo, altura...).", "additionalProperties": true },
+        "usinagem": {
+          "type": "object",
+          "properties": {
+            "furos": { "type": "array", "items": { "$ref": "#/$defs/Furo" } }
+          }
+        },
+        "geometria": { "$ref": "#/$defs/Geometria" },
+        "esvaziamentos": { "type": "object", "description": "Recortes que o componente impõe à peça (ex.: perfil cava).", "properties": { "cubos": { "type": "array", "items": { "type": "object" } } } },
+        "agregados": { "type": "array", "items": { "type": "string" }, "description": "Ids de componentes que vêm junto (ex.: caneco da dobradiça, trilho)." },
+        "fixadores": { "type": "array", "items": { "$ref": "#/$defs/Componente" }, "description": "Parafusos que fixam a ferragem. Entram quando a condição (extra.com_fixador...) é verdadeira e geram furos de marcação." },
+        "produto": {
+          "type": "object",
+          "description": "Item da lista de compras.",
+          "properties": {
+            "codigo": { "type": ["integer", "null"], "description": "Código do produto no catálogo CorteCloud." },
+            "quantidade": { "$ref": "#/$defs/Expressao", "description": "Quantidade por inserção (0.5 = par; perfis em metros, ex.: extra.comprimento * 1.05)." }
+          }
+        }
+      }
+    },
+
+    "Furo": {
+      "description": "Furo exigido pelo componente, relativo a ele. O eixo do furo, já rotacionado, define a face da peça onde ele é feito.",
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+        "rotx": { "type": "number" }, "roty": { "type": "number" }, "rotz": { "type": "number" },
+        "diametro": { "type": "number", "description": "mm (ex.: 3 parafuso, 5 suporte, 8 cavilha, 15 minifix, 35 caneco de dobradiça)." },
+        "profundidade": { "$ref": "#/$defs/Expressao", "description": "mm." }
+      }
+    },
+
+    "Geometria": {
+      "description": "Forma simplificada do componente (para colisão e visualização sem o .gltf).",
+      "type": "object",
+      "properties": {
+        "cubos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+              "lenx": { "type": "number" }, "leny": { "type": "number" }, "lenz": { "type": "number" },
+              "rotx": { "type": "number" }, "roty": { "type": "number" }, "rotz": { "type": "number" },
+              "colisivo": { "type": "boolean" }
+            }
+          }
+        },
+        "cilindros": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+              "rotx": { "type": "number" }, "roty": { "type": "number" }, "rotz": { "type": "number" },
+              "diametro": { "type": "number" }, "comprimento": { "type": "number" },
+              "colisivo": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+
+    "Vao": {
+      "description": "Região onde um submódulo pode ser inserido (vão interno em 'v' ou área de frente em 'g'). Os campos viram o 'm' do submódulo inserido: x/y/z/len* -> m.x..m.lenz; espessura_* -> m.espessura_*; recobrimento_* -> m.recobrimento_*.",
+      "allOf": [{ "$ref": "#/$defs/Caixa" }],
+      "type": "object",
+      "properties": {
+        "nome": { "$ref": "#/$defs/I18n" },
+        "obs": { "type": "string" },
+        "tipo": { "$ref": "#/$defs/TipoEncaixe", "description": "Que tipo de submódulo o vão aceita." },
+        "submodulo": { "type": ["string", "null"], "description": "Pacote inserido por padrão (ex.: \"gavetas_iguais_escritorio.72.zip\", baixado de /submodulos/). null = vazio." },
+        "hash": { "description": "Preenchido em tempo de execução com o submódulo inserido (null no arquivo). As condições consultam v.<vao>.hash.tipo." },
+        "condicao": { "$ref": "#/$defs/Expressao", "description": "Se o vão existe nesta configuração (ex.: número de divisórias)." },
+        "espessura_direita": { "$ref": "#/$defs/Expressao" }, "espessura_esquerda": { "$ref": "#/$defs/Expressao" },
+        "espessura_acima": { "$ref": "#/$defs/Expressao" }, "espessura_abaixo": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_direita": { "$ref": "#/$defs/Expressao" }, "recobrimento_esquerda": { "$ref": "#/$defs/Expressao" },
+        "recobrimento_acima": { "$ref": "#/$defs/Expressao" }, "recobrimento_abaixo": { "$ref": "#/$defs/Expressao" }
+      }
+    }
+  }
+}
