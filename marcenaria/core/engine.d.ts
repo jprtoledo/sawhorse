@@ -21,8 +21,16 @@ export function avaliar(lib: Record<string, any>, fabricantes: Record<string, st
     padrao?: Padrao | null;
 }): Resultado;
 /**
+ * Peças que a oficina não fura nem usina: a frente de gaveta é posicionada e parafusada na
+ * montagem, pela contra frente. O parafuso continua nas ferragens; só o furo e a usinagem na
+ * frente deixam de existir.
+ * @param {Peca} p
+ */
+export function semFuracao(p: Peca): boolean;
+/**
  * Corta cada cilindro de furo pelas caixas das peças: cada trecho dentro de uma peça é um
- * furo nela, entrando pela face onde o trecho começa.
+ * furo nela, entrando pela face onde o trecho começa. Peças sem furação (semFuracao) contam
+ * como atingidas, mas não ganham o furo.
  * @param {Peca[]} pecas @param {Cilindro[]} cilindros @returns {Furo[]}
  */
 export function furosDasPecas(pecas: Peca[], cilindros: Cilindro[]): Furo[];
@@ -32,6 +40,13 @@ export function furosDasPecas(pecas: Peca[], cilindros: Cilindro[]): Furo[];
  * @param {Peca[]} pecas @param {Usinagem[]} brutas @returns {Usinagem[]}
  */
 export function usinagensDasPecas(pecas: Peca[], brutas: Usinagem[]): Usinagem[];
+/**
+ * Onde o módulo põe uma peça atravessando outra (sem encaixe previsto), a que é atravessada de
+ * lado a lado na espessura, junto à borda e sem ser dividida, ganha um recorte do tamanho da
+ * sobreposição. Se as duas servem, fica o recorte que tira menos da peça.
+ * @param {Peca[]} pecas @param {Usinagem[]} usinagens @returns {Usinagem[]}
+ */
+export function recortesDasPecas(pecas: Peca[], usinagens: Usinagem[]): Usinagem[];
 /** O trecho [t0, t1] do segmento a + d*t (0 <= t <= len) dentro da caixa, ou null. @param {Caixa} b @param {number[]} a @param {number[]} d @param {number} len */
 export function cortar(b: Caixa, a: number[], d: number[], len: number): number[];
 export function texto(t: any): any;
@@ -52,6 +67,7 @@ export type Instancia = {
         variante?: string | null;
         frentes?: Record<string, Instancia | null>;
     }>;
+    pecas?: Record<string, AjustePeca>;
 };
 export type Caixa = {
     x: number;
@@ -61,6 +77,12 @@ export type Caixa = {
     leny: number;
     lenz: number;
 };
+/**
+ * O ajuste de uma peça do módulo (pelo nome dela em `p`), em mm somados ao que o módulo
+ * calcula: mover (x, y, z) e mudar as medidas (lenx, leny, lenz). Vale antes de tudo o que
+ * depende da peça (outras peças que a citam, os pontos de furação dela, as usinagens).
+ */
+export type AjustePeca = Partial<Record<"x" | "y" | "z" | "lenx" | "leny" | "lenz", number>>;
 /**
  * A oficina de um móvel: a cópia do padrão da oficina guardada quando ele foi inserido.
  */
@@ -120,11 +142,13 @@ export type Cilindro = {
 /**
  * Um rasgo ou rebaixo numa peça, aberto pela peça `dono` (o fundo abre o rasgo na base e nas
  * laterais). `caixa` é o volume removido, nas coordenadas do módulo.
+ * `recorte`: um entalhe na borda para outra peça passar (o batente pela base do maleiro),
+ * achado pelo motor onde o módulo sobrepõe as peças sem prever nada.
  */
 export type Usinagem = {
     peca: string;
     dono: string;
-    tipo: "rasgo" | "rebaixo";
+    tipo: "rasgo" | "rebaixo" | "recorte";
     obs: string;
     caixa: Caixa;
 };

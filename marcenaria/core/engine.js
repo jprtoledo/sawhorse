@@ -15,10 +15,17 @@ import { CONV, apply, compor, euler, xf } from "./geom.js";
  *   materiais?: Record<string, any>,
  *   vaos?: Record<string, Instancia | null>,
  *   grupos?: Record<string, { variante?: string | null, frentes?: Record<string, Instancia | null> }>,
+ *   pecas?: Record<string, AjustePeca>,
  * }} Instancia
  */
 
 /** @typedef {{ x: number, y: number, z: number, lenx: number, leny: number, lenz: number }} Caixa */
+/**
+ * O ajuste de uma peça do módulo (pelo nome dela em `p`), em mm somados ao que o módulo
+ * calcula: mover (x, y, z) e mudar as medidas (lenx, leny, lenz). Vale antes de tudo o que
+ * depende da peça (outras peças que a citam, os pontos de furação dela, as usinagens).
+ * @typedef {Partial<Record<"x" | "y" | "z" | "lenx" | "leny" | "lenz", number>>} AjustePeca
+ */
 /**
  * A oficina de um móvel: a cópia do padrão da oficina guardada quando ele foi inserido.
  * @typedef {{ parametros?: Record<string, any>, materiais?: Record<string, any> }} Padrao
@@ -43,7 +50,9 @@ import { CONV, apply, compor, euler, xf } from "./geom.js";
 /**
  * Um rasgo ou rebaixo numa peça, aberto pela peça `dono` (o fundo abre o rasgo na base e nas
  * laterais). `caixa` é o volume removido, nas coordenadas do módulo.
- * @typedef {{ peca: string, dono: string, tipo: "rasgo" | "rebaixo", obs: string, caixa: Caixa }} Usinagem
+ * `recorte`: um entalhe na borda para outra peça passar (o batente pela base do maleiro),
+ * achado pelo motor onde o módulo sobrepõe as peças sem prever nada.
+ * @typedef {{ peca: string, dono: string, tipo: "rasgo" | "rebaixo" | "recorte", obs: string, caixa: Caixa }} Usinagem
  */
 /**
  * Uma forma simples de uma ferragem posicionada (a geometria do componente), em mm do módulo.
@@ -187,7 +196,11 @@ export function avaliar(lib, fabricantes, inst, ctx = {}) {
   const pRegs = new Map();
   env.p = new Lazy((n) => {
     if (!def.p || !Object.prototype.hasOwnProperty.call(def.p, n)) return undefined;
-    if (!pRegs.has(n)) pRegs.set(n, registro(`p.${n}`, def.p[n]));
+    if (!pRegs.has(n)) {
+      const reg = registro(`p.${n}`, def.p[n]);
+      const aj = inst.pecas?.[n];
+      pRegs.set(n, aj ? new Lazy((f) => (typeof aj[/** @type {keyof AjustePeca} */ (f)] === "number" ? num(reg.get(f)) + /** @type {number} */ (aj[/** @type {keyof AjustePeca} */ (f)]) : reg.get(f))) : reg);
+    }
     return pRegs.get(n);
   });
 
@@ -507,13 +520,25 @@ export function avaliar(lib, fabricantes, inst, ctx = {}) {
   if (!caminho) {
     res.furos = furosDasPecas(res.pecas, res.cilindros);
     res.usinagens = usinagensDasPecas(res.pecas, res.usinagens);
+    res.usinagens.push(...recortesDasPecas(res.pecas, res.usinagens));
   }
   return res;
 }
 
 /**
+ * Peças que a oficina não fura nem usina: a frente de gaveta é posicionada e parafusada na
+ * montagem, pela contra frente. O parafuso continua nas ferragens; só o furo e a usinagem na
+ * frente deixam de existir.
+ * @param {Peca} p
+ */
+export function semFuracao(p) {
+  return p.aplicacao === "frentesgavetas";
+}
+
+/**
  * Corta cada cilindro de furo pelas caixas das peças: cada trecho dentro de uma peça é um
- * furo nela, entrando pela face onde o trecho começa.
+ * furo nela, entrando pela face onde o trecho começa. Peças sem furação (semFuracao) contam
+ * como atingidas, mas não ganham o furo.
  * @param {Peca[]} pecas @param {Cilindro[]} cilindros @returns {Furo[]}
  */
 export function furosDasPecas(pecas, cilindros) {
@@ -526,6 +551,7 @@ export function furosDasPecas(pecas, cilindros) {
       const t = cortar(p.caixa, c.a, c.eixo, c.comprimento);
       if (!t || t[1] - t[0] < 0.5) continue;
       achou = true;
+      if (semFuracao(p)) continue;
       const P = (/** @type {number} */ s) => /** @type {[number, number, number]} */ ([0, 1, 2].map((i) => c.a[i] + c.eixo[i] * s));
       const naSuperficie = (/** @type {number} */ s) => superficie(p.caixa, P(s), tol);
       // Entra pela ponta que está numa face; se as duas estão, o furo é passante.
@@ -551,13 +577,61 @@ export function usinagensDasPecas(pecas, brutas) {
   const out = [];
   for (const u of brutas)
     for (const p of pecas) {
-      if (p.chave === u.dono) continue;
+      if (p.chave === u.dono || semFuracao(p)) continue;
       const a = u.caixa;
       const b = p.caixa;
       const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y), z0 = Math.max(a.z, b.z);
       const x1 = Math.min(a.x + a.lenx, b.x + b.lenx), y1 = Math.min(a.y + a.leny, b.y + b.leny), z1 = Math.min(a.z + a.lenz, b.z + b.lenz);
       if (x1 - x0 < 0.05 || y1 - y0 < 0.05 || z1 - z0 < 0.05) continue;
       out.push({ ...u, peca: p.chave, caixa: { x: x0, y: y0, z: z0, lenx: x1 - x0, leny: y1 - y0, lenz: z1 - z0 } });
+    }
+  return out;
+}
+
+/**
+ * Onde o módulo põe uma peça atravessando outra (sem encaixe previsto), a que é atravessada de
+ * lado a lado na espessura, junto à borda e sem ser dividida, ganha um recorte do tamanho da
+ * sobreposição. Se as duas servem, fica o recorte que tira menos da peça.
+ * @param {Peca[]} pecas @param {Usinagem[]} usinagens @returns {Usinagem[]}
+ */
+export function recortesDasPecas(pecas, usinagens) {
+  const TOL = 0.3;
+  const EIXOS = /** @type {const} */ ([["x", "lenx"], ["y", "leny"], ["z", "lenz"]]);
+  const encaixes = new Set(usinagens.map((u) => [u.peca, u.dono].sort().join("|")));
+  /** @type {Usinagem[]} */
+  const out = [];
+  /** Serve como peça recortada? Devolve a fração da face tirada, ou null. @param {Caixa} a @param {Caixa} o */
+  const fracao = (a, o) => {
+    const t = EIXOS.reduce((m, e) => (a[e[1]] < a[m[1]] ? e : m));
+    if (o[t[1]] < a[t[1]] - TOL) return null;
+    let borda = false;
+    let f = 1;
+    for (const e of EIXOS) {
+      if (e === t) continue;
+      if (o[e[1]] >= a[e[1]] - TOL) return null;
+      if (o[e[0]] <= a[e[0]] + TOL || o[e[0]] + o[e[1]] >= a[e[0]] + a[e[1]] - TOL) borda = true;
+      f *= o[e[1]] / a[e[1]];
+    }
+    return borda ? f : null;
+  };
+  for (let i = 0; i < pecas.length; i++)
+    for (let j = i + 1; j < pecas.length; j++) {
+      const A = pecas[i];
+      const B = pecas[j];
+      const a = A.caixa;
+      const b = B.caixa;
+      /** @type {Caixa} */
+      const o = { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z), lenx: 0, leny: 0, lenz: 0 };
+      o.lenx = Math.min(a.x + a.lenx, b.x + b.lenx) - o.x;
+      o.leny = Math.min(a.y + a.leny, b.y + b.leny) - o.y;
+      o.lenz = Math.min(a.z + a.lenz, b.z + b.lenz) - o.z;
+      if (o.lenx <= TOL || o.leny <= TOL || o.lenz <= TOL) continue;
+      if (encaixes.has([A.chave, B.chave].sort().join("|"))) continue;
+      const fa = semFuracao(A) ? null : fracao(a, o);
+      const fb = semFuracao(B) ? null : fracao(b, o);
+      if (fa === null && fb === null) continue;
+      const [alvo, outra] = fb === null || (fa !== null && fa <= fb) ? [A, B] : [B, A];
+      out.push({ peca: alvo.chave, dono: outra.chave, tipo: "recorte", obs: `recorte para ${outra.nome}`, caixa: o });
     }
   return out;
 }

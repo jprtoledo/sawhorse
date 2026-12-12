@@ -57,3 +57,8 @@
 .mc-sub { margin: 2px 0; }
 .mc-sub > summary { cursor: pointer; font-size: 12px; padding: 2px 0; }
 .mc-tabela th { text-align: left; font-weight: 600; font-size: 11px; opacity: 0.8; }
+.mc-chapa { margin: 8px 0 10px; }
+.mc-desenho svg { width: 100%; height: auto; display: block; margin-top: 2px; }
+.mc-retalho { display: grid; grid-template-columns: 0.7fr 1fr 1fr; gap: 4px; align-items: center; margin: 4px 0 8px; }
+.mc-retalho button { grid-column: 1 / -1; justify-self: start; }
+.mc-dica { display: inline-block; margin-left: 4px; border: 1px solid currentColor; border-radius: 50%; width: 11px; height: 11px; line-height: 11px; font-size: 9px; text-align: center; cursor: help; }

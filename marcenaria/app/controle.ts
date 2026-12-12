@@ -9,6 +9,7 @@ import { abrir, oficinaLocal, salvarOficina, type Biblioteca } from "./bibliotec
 import { construir, noDoMovel, type Ponte } from "./construir";
 import { gravar, ler, LIXEIRA, nomeNo, UID, type Apagado, type Estado } from "./estado";
 import { colisoes, type Colisao } from "./formas";
+import { compraCompleta, type Compra } from "../core/compra.js";
 
 export interface Vista {
   destacarFitas: boolean;
@@ -33,6 +34,16 @@ function gravarVista(v: Vista) {
   }
 }
 
+/** O que se compra e como se corta (tamanho e preço das chapas, serra, fitas, embalagens, retalhos): da oficina, neste navegador. */
+const COMPRA = "marcenaria.compra";
+function lerCompra(): Compra {
+  try {
+    return compraCompleta(JSON.parse(localStorage.getItem(COMPRA) ?? "{}"));
+  } catch {
+    return compraCompleta({});
+  }
+}
+
 export class Marcenaria {
   bib: Biblioteca | null = null;
   erro: string | null = null;
@@ -41,6 +52,8 @@ export class Marcenaria {
   uid: string | null = null;
   /** O que se desenha além das peças (neste navegador). */
   vista = lerVista();
+  /** Dados de compra e corte (neste navegador). */
+  compra = lerCompra();
   ocupado: string | null = null;
   private ouvintes = new Set<() => void>();
   private versao = 0;
@@ -395,6 +408,18 @@ export class Marcenaria {
   /** A camada está visível no modelo? */
   camadaVisivel(tag: string): boolean {
     return this.ponte.scene()?.state.tags?.[tag] !== false;
+  }
+
+  // ---- compra ----
+  /** Muda os dados de compra (um objeto novo: o painel recalcula o encaixe). */
+  definirCompra(mudar: (c: Compra) => Compra) {
+    this.compra = compraCompleta(mudar(structuredClone(this.compra)));
+    try {
+      localStorage.setItem(COMPRA, JSON.stringify(this.compra));
+    } catch {
+      /* vale nesta sessão */
+    }
+    this.mudou();
   }
 
   // ---- oficina ----

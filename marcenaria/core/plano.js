@@ -84,8 +84,13 @@ export function materialDaPeca(p) {
  *   fita: string, espessuraFita: number, comprimentoCorte: number, larguraCorte: number, quantidade: number, chaves: string[] }} LinhaCorte
  */
 
-/** @param {Peca} p @param {string} [prefixo] @returns {LinhaCorte} */
-export function linhaDeCorte(p, prefixo = "") {
+/**
+ * @param {Peca} p @param {string} [prefixo]
+ * @param {number} [preFresagem] o que a coladeira de borda tira antes de colar a fita (mm por
+ *   borda): a peça é cortada maior por isso.
+ * @returns {LinhaCorte}
+ */
+export function linhaDeCorte(p, prefixo = "", preFresagem = 0) {
   const { esp, comp, larg } = eixosDaPeca(p);
   const f = p.fitas;
   const fitas = {
@@ -109,8 +114,8 @@ export function linhaDeCorte(p, prefixo = "") {
     fitas,
     fita: fitas.C1 || fitas.C2 || fitas.L1 || fitas.L2 ? `${nomeAcabamento(p.fita.textura)} ${fmtNum(ef)}mm` : "",
     espessuraFita: ef,
-    comprimentoCorte: arred(comprimento - ef * (+fitas.L1 + +fitas.L2)),
-    larguraCorte: arred(largura - ef * (+fitas.C1 + +fitas.C2)),
+    comprimentoCorte: arred(comprimento - (ef - preFresagem) * (+fitas.L1 + +fitas.L2)),
+    larguraCorte: arred(largura - (ef - preFresagem) * (+fitas.C1 + +fitas.C2)),
     quantidade: 1,
     chaves: [p.chave],
   };
@@ -118,14 +123,15 @@ export function linhaDeCorte(p, prefixo = "") {
 
 /**
  * O plano de corte: peças iguais (mesmo nome, material, medidas e fitas) somadas.
- * @param {{ prefixo: string, pecas: Peca[] }[]} grupos @returns {LinhaCorte[]}
+ * @param {{ prefixo: string, pecas: Peca[] }[]} grupos @param {number} [preFresagem] ver linhaDeCorte
+ * @returns {LinhaCorte[]}
  */
-export function planoDeCorte(grupos) {
+export function planoDeCorte(grupos, preFresagem = 0) {
   /** @type {Map<string, LinhaCorte>} */
   const linhas = new Map();
   for (const g of grupos)
     for (const p of g.pecas) {
-      const l = linhaDeCorte(p, g.prefixo);
+      const l = linhaDeCorte(p, g.prefixo, preFresagem);
       const k = JSON.stringify([l.modulo, l.peca, l.material, l.comprimento, l.largura, l.fitas, l.fita, l.veio]);
       const ja = linhas.get(k);
       if (ja) {
@@ -226,24 +232,19 @@ export function csv(linhas) {
 }
 
 /** @param {LinhaCorte[]} linhas */
-export function csvCorte(linhas) {
-  return csv([
+export function tabCorte(linhas) {
+  return ([
     ["Qtd", "Peça", "Módulo", "Material", "Espessura", "Comprimento", "Largura", "Veio", "Fita C1", "Fita C2", "Fita L1", "Fita L2", "Fita", "Comp. corte", "Larg. corte", "Aplicação"],
     ...linhas.map((l) => [l.quantidade, l.peca, l.modulo, l.material, l.espessura, l.comprimento, l.largura, l.veio ? "comprimento" : "", l.fitas.C1, l.fitas.C2, l.fitas.L1, l.fitas.L2, l.fita, l.comprimentoCorte, l.larguraCorte, l.aplicacao]),
   ]);
 }
 
 /** @param {{ prefixo: string, furos: FuroLocal[] }[]} grupos */
-export function csvFuracao(grupos) {
-  return csv([
+export function tabFuracao(grupos) {
+  return ([
     ["Módulo", "Peça", "Face", "Face (módulo)", "Posição 1", "ao longo de", "Posição 2", "ao longo de", "Diâmetro", "Profundidade", "Passante", "Ferragem", "Ponto do projeto"],
     ...grupos.flatMap((g) => g.furos.map((f) => [g.prefixo, f.nomePeca, f.face, f.faceModulo, f.u, f.eixoU, f.v, f.eixoV, f.diametro, f.profundidade, f.passante, f.ferragem, f.origem])),
   ]);
-}
-
-/** @param {ReturnType<typeof listaDeCompras>} itens */
-export function csvCompras(itens) {
-  return csv([["Qtd", "Unidade", "Item", "Código", "Id"], ...itens.map((i) => (i.unidade === "mm" ? [i.quantidade / 1000, "m", i.item, i.codigo, i.id] : [i.quantidade, "un", i.item, i.codigo, i.id]))]);
 }
 
 /**
@@ -274,48 +275,17 @@ export function usinagensPorPeca(r) {
 }
 
 /** Usinagens (rasgos e rebaixos) nas coordenadas da peça. @param {{ prefixo: string, resultado: Resultado }[]} rs */
-export function csvUsinagens(rs) {
-  return csv([
+export function tabUsinagens(rs) {
+  return ([
     ["Módulo", "Peça", "Tipo", "Para", "Comprimento", "Largura", "Profundidade", "x", "y", "z", "lenx", "leny", "lenz", "Obs"],
     ...rs.flatMap(({ prefixo, resultado }) => usinagensPorPeca(resultado).map((u) => [prefixo, u.nomePeca, u.tipo, u.para, u.comprimento, u.largura, u.profundidade, u.x, u.y, u.z, u.lenx, u.leny, u.lenz, u.obs])),
   ]);
 }
 
 /** @param {{ prefixo: string, colisoes: import("./colisoes.js").Colisao[] }[]} grupos */
-export function csvColisoes(grupos) {
+export function tabColisoes(grupos) {
   const TIPO = { ferragens: "Ferragem x ferragem", furos: "Furo x furo", pecas: "Peça x peça" };
-  return csv([["Módulo", "Tipo", "A", "B", "Peça", "Sobreposição (mm)", "x", "y", "z"], ...grupos.flatMap((g) => g.colisoes.map((c) => [g.prefixo, TIPO[c.tipo], c.a, c.b, c.peca ?? "", c.profundidade || "", c.ponto[0], c.ponto[1], c.ponto[2]]))]);
-}
-
-/**
- * O que comprar de chapa e fita: área por material (medida acabada, sem perda de corte) e
- * metros de fita por tipo.
- * @param {LinhaCorte[]} linhas
- */
-export function resumoMateriais(linhas) {
-  /** @type {Map<string, { material: string, pecas: number, m2: number }>} */
-  const chapas = new Map();
-  /** @type {Map<string, number>} */
-  const fitas = new Map();
-  for (const l of linhas) {
-    const c = chapas.get(l.material) ?? { material: l.material, pecas: 0, m2: 0 };
-    c.pecas += l.quantidade;
-    c.m2 += (l.comprimento * l.largura * l.quantidade) / 1e6;
-    chapas.set(l.material, c);
-    if (l.fita) {
-      const mm = (+l.fitas.C1 + +l.fitas.C2) * l.comprimento + (+l.fitas.L1 + +l.fitas.L2) * l.largura;
-      fitas.set(l.fita, (fitas.get(l.fita) ?? 0) + (mm * l.quantidade) / 1000);
-    }
-  }
-  return {
-    chapas: [...chapas.values()].sort((a, b) => b.m2 - a.m2),
-    fitas: [...fitas.entries()].map(([fita, metros]) => ({ fita, metros })).sort((a, b) => b.metros - a.metros),
-  };
-}
-
-/** @param {ReturnType<typeof resumoMateriais>} r */
-export function csvMateriais(r) {
-  return csv([["Tipo", "Material", "Peças", "Quantidade", "Unidade"], ...r.chapas.map((c) => ["Chapa", c.material, c.pecas, c.m2, "m²"]), ...r.fitas.map((f) => ["Fita", f.fita, null, f.metros, "m"])]);
+  return ([["Módulo", "Tipo", "A", "B", "Peça", "Sobreposição (mm)", "x", "y", "z"], ...grupos.flatMap((g) => g.colisoes.map((c) => [g.prefixo, TIPO[c.tipo], c.a, c.b, c.peca ?? "", c.profundidade || "", c.ponto[0], c.ponto[1], c.ponto[2]]))]);
 }
 
 // ---- Fitas e camadas no modelo ----

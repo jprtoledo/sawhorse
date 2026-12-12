@@ -6,13 +6,18 @@
 //          ferragens, colisões, visualização e peças;
 //   Oficina: o molde (fitas, dispositivos, folgas, fundo, rodapé...) que cada móvel copia
 //            ao ser inserido;
-//   Plano de Corte: chapas e fitas, peças, ferragens, furação, usinagens e colisões, cada um
-//            explicado, com a planilha (CSV) de cada e tudo num zip.
+//   Plano de Corte: a compra (chapas, fitas e ferragens, com embalagens e custo), as chapas
+//            cortadas (o encaixe das peças), peças, furação, usinagens e colisões, cada um
+//            explicado, com a planilha (CSV) de cada, tudo num .xlsx ou num zip, e o desenho das
+//            chapas para imprimir.
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { texto, type Caixa, type Instancia, type Resultado } from "../core/engine.js";
+import { texto, type AjustePeca, type Caixa, type Instancia, type Resultado } from "../core/engine.js";
 import { calc } from "../core/expr.js";
-import { csvColisoes, csvCompras, csvCorte, csvFuracao, csvMateriais, csvUsinagens, furacaoPorPeca, listaDeCompras, nomeAcabamento, planoDeCorte, resumoMateriais, usinagensPorPeca, type FuroLocal } from "../core/plano.js";
+import { csv, tabColisoes, tabCorte, tabFuracao, tabUsinagens, furacaoPorPeca, listaDeCompras, nomeAcabamento, planoDeCorte, usinagensPorPeca, type FuroLocal } from "../core/plano.js";
+import { chapaDe, custoTotal, encaixeDoPlano, ferragensDoPlano, fitasDoPlano, htmlChapas, svgChapa, tabChapas, tabCompra, type Compra, type EncaixeMaterial, type PecaChapa } from "../core/compra.js";
 import { criarZip } from "../core/zip.js";
+import { criarXlsx } from "../core/xlsx.js";
+import { cortecloud } from "../core/cortecloud.js";
 import { urlImagem } from "./biblioteca";
 import { noEm, type Marcenaria } from "./controle";
 import { TAGS } from "./formas";
@@ -426,6 +431,13 @@ function Movel({ ctl, uid }: { ctl: Marcenaria; uid: string }) {
       {!alvo ? <Ferragens r={r} /> : null}
       {!alvo ? <Colisoes ctl={ctl} uid={uid} /> : null}
       {!alvo ? <Visualizacao ctl={ctl} /> : null}
+      <AjustarPecas r={r} caminho={alvo} ajustes={no?.pecas ?? {}} aoMudar={(nome, aj) => alterarAqui((n) => {
+        const todos = { ...n.pecas };
+        if (aj && Object.keys(aj).length) todos[nome] = aj;
+        else delete todos[nome];
+        if (Object.keys(todos).length) n.pecas = todos;
+        else delete n.pecas;
+      })} />
       <Resumo r={r} caminho={alvo} />
       {alvo ? (
         <button type="button" className="mc-ir" onClick={() => setCaminho("")}>
@@ -634,6 +646,74 @@ function Visualizacao({ ctl }: { ctl: Marcenaria }) {
   );
 }
 
+const CAMPOS_PECA = [
+  ["y", "Recuo frontal", "a partir da frente do móvel"],
+  ["x", "Posição lateral", "a partir da lateral direita"],
+  ["z", "Altura do chão", ""],
+  ["lenx", "Medida em x", "largura"],
+  ["leny", "Medida em y", "profundidade"],
+  ["lenz", "Medida em z", "altura"],
+] as const;
+
+/**
+ * As peças deste nível com a posição e as medidas que o módulo calcula, para ajustar uma a
+ * uma (o ajuste fica no móvel e vale antes da furação e das usinagens dela).
+ */
+function AjustarPecas({ r, caminho, ajustes, aoMudar }: { r: Resultado; caminho: string; ajustes: Record<string, AjustePeca>; aoMudar: (nome: string, aj: AjustePeca | null) => void }) {
+  const porNome = new Map<string, { nome: string; caixa: Caixa; n: number }>();
+  for (const p of r.pecas) {
+    if (!p.chave.startsWith(caminho)) continue;
+    const resto = p.chave.slice(caminho.length);
+    if (resto.includes("/")) continue;
+    const nome = resto.replace(/#\d+$/, "");
+    const ja = porNome.get(nome);
+    if (ja) ja.n++;
+    else porNome.set(nome, { nome: p.nome.replace(/ \d+$/, ""), caixa: p.caixa, n: 1 });
+  }
+  const nAj = Object.keys(ajustes).length;
+  return (
+    <Secao titulo={`Ajustar peças${nAj ? ` (${nAj} ajustada${nAj === 1 ? "" : "s"})` : ""}`}>
+      <p className="note">Posição e medidas de cada peça como o módulo calcula, em mm. Mudar aqui vale só para esta peça deste móvel; a furação, as ferragens e as usinagens dela acompanham. Em peças repetidas, vale para todas as cópias.</p>
+      {[...porNome].map(([chave, { nome, caixa, n }]) => {
+        const aj = ajustes[chave] ?? {};
+        const mudou = Object.keys(aj).length > 0;
+        return (
+          <details key={chave} className="mc-sub">
+            <summary>
+              {nome}
+              {n > 1 ? <small> × {n}</small> : null}
+              {mudou ? <small className="mc-herdado"> ajustada</small> : null}
+            </summary>
+            {CAMPOS_PECA.map(([f, rot, dica]) => (
+              <label key={f} className={`mc-campo${aj[f] ? " mc-alterado" : ""}`} title={dica}>
+                <span>
+                  {rot}
+                  {aj[f] ? <small className="mc-herdado"> {aj[f] > 0 ? "+" : ""}{mm(aj[f])}</small> : null}
+                </span>
+                <NumeroMm
+                  valor={Math.round(caixa[f] * 10) / 10}
+                  aoMudar={(v) => {
+                    const delta = Math.round(((aj[f] ?? 0) + v - caixa[f]) * 10) / 10;
+                    const novo: AjustePeca = { ...aj };
+                    if (Math.abs(delta) < 0.05) delete novo[f];
+                    else novo[f] = delta;
+                    aoMudar(chave, novo);
+                  }}
+                />
+              </label>
+            ))}
+            {mudou ? (
+              <button type="button" className="mc-ir" onClick={() => aoMudar(chave, null)}>
+                ↺ Voltar ao que o módulo calcula
+              </button>
+            ) : null}
+          </details>
+        );
+      })}
+    </Secao>
+  );
+}
+
 function Resumo({ r, caminho }: { r: Resultado; caminho: string }) {
   const pecas = r.pecas.filter((p) => p.chave.startsWith(caminho));
   const linhas = planoDeCorte([{ prefixo: "", pecas }]);
@@ -761,6 +841,7 @@ function Oficina({ ctl }: { ctl: Marcenaria }) {
       <p className="note">
         O molde da oficina: cada móvel copia estes valores ao ser inserido e daí em diante tem a sua própria configuração (aba Móvel). Mudar aqui vale só para os móveis inseridos depois; num móvel que já existe, use Móvel → Oficina deste móvel → "Usar o padrão de agora". {n ? `${n} opção(ões) mudada(s) aqui.` : ""}
       </p>
+      <CompraECorte ctl={ctl} />
       <input className="mc-busca" type="search" placeholder="Buscar regra…" value={busca} onChange={(e) => setBusca(e.target.value)} />
       {[...grupos].map(([cat, ps]) => (
         <Secao key={cat} titulo={cat} aberta={!!q}>
@@ -775,13 +856,72 @@ function Oficina({ ctl }: { ctl: Marcenaria }) {
 
 // ---------------------------------------------------------------------------------------------
 
-const ARQUIVOS = { corte: "plano-de-corte", materiais: "chapas-e-fitas", compras: "ferragens", furacao: "furacao", usinagens: "usinagens", colisoes: "colisoes" } as const;
+/** Os dados de compra e corte gerais (Oficina): chapa padrão, serra, fita. Não são copiados para os móveis. */
+function CompraECorte({ ctl }: { ctl: Marcenaria }) {
+  const c = ctl.compra;
+  const mudar = (f: (c: Compra) => void) => ctl.definirCompra((x) => (f(x), x));
+  return (
+    <Secao titulo="Compra e corte">
+      <p className="note">
+        Como você compra e corta, para o Plano de Corte calcular quantas chapas, rolos de fita e caixas de ferragem comprar, e quanto custa. Vale para todos os projetos neste navegador (não é copiado para os móveis). Tamanho e preço de cada chapa, fita e ferragem se mudam no próprio Plano de Corte.
+      </p>
+      <b>Chapa padrão</b>
+      <Campo rot="Comprimento" dica="O lado do veio, numa chapa com veio.">
+        <NumeroMm valor={c.chapa.comprimento} aoMudar={(v) => mudar((x) => void (x.chapa.comprimento = v))} />
+      </Campo>
+      <Campo rot="Largura">
+        <NumeroMm valor={c.chapa.largura} aoMudar={(v) => mudar((x) => void (x.chapa.largura = v))} />
+      </Campo>
+      <Campo rot="Tem veio no comprimento" dica="Peças com veio não giram na chapa.">
+        <input type="checkbox" checked={c.chapa.veio} onChange={(e) => mudar((x) => void (x.chapa.veio = e.target.checked))} />
+      </Campo>
+      <Campo rot="Preço da chapa">
+        <Numero valor={c.chapa.preco} unidade="R$" casas={2} aoMudar={(v) => mudar((x) => void (x.chapa.preco = v))} />
+      </Campo>
+      <b>Corte</b>
+      <Campo rot="Espessura do corte da serra" dica="O que o disco come entre duas peças.">
+        <NumeroMm valor={c.serra} aoMudar={(v) => mudar((x) => void (x.serra = v))} />
+      </Campo>
+      <Campo rot="Refilo" dica="Descartado em cada borda da chapa (a borda de fábrica vem lascada).">
+        <NumeroMm valor={c.refilo} aoMudar={(v) => mudar((x) => void (x.refilo = v))} />
+      </Campo>
+      <Campo rot="Sobra mínima que vale guardar" dica="Sobras menores que isso (no lado menor) não aparecem como retalho.">
+        <NumeroMm valor={c.sobraMinima} aoMudar={(v) => mudar((x) => void (x.sobraMinima = v))} />
+      </Campo>
+      <Campo rot="Pré-fresagem da coladeira" dica="Com coladeira de borda que fresa a borda antes de colar a fita: a peça é cortada maior por isso, em cada borda com fita. Sem coladeira (fita à mão ou com ferro), deixe 0.">
+        <NumeroMm valor={c.preFresagem} aoMudar={(v) => mudar((x) => void (x.preFresagem = v))} />
+      </Campo>
+      <b>Fita de borda</b>
+      <Campo rot="Larguras que você compra" dica="Para cada chapa vai a menor que cobre a espessura com 3 mm de folga.">
+        <TextoLista valor={c.fita.larguras} aoMudar={(v) => mudar((x) => void (x.fita.larguras = v))} />
+      </Campo>
+      <Campo rot="Rolo">
+        <Numero valor={c.fita.rolo} unidade="m" aoMudar={(v) => mudar((x) => void (x.fita.rolo = v))} />
+      </Campo>
+      <Campo rot="Sobra por borda" dica="A fita passa da peça nas duas pontas, para refilar.">
+        <NumeroMm valor={c.fita.sobraBorda} aoMudar={(v) => mudar((x) => void (x.fita.sobraBorda = v))} />
+      </Campo>
+    </Secao>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const ARQUIVOS = { compra: "compra", chapas: "chapas", corte: "pecas", furacao: "furacao", usinagens: "usinagens", colisoes: "colisoes" } as const;
 type Tipo = keyof typeof ARQUIVOS;
 const CSV = { description: "Planilha CSV", mime: "text/csv", extensions: [".csv"] };
 const ZIP = { description: "Arquivo zip", mime: "application/zip", extensions: [".zip"] };
+const XLSX = { description: "Planilha do Excel", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", extensions: [".xlsx"] };
+const HTML = { description: "Página para imprimir", mime: "text/html", extensions: [".html"] };
+const JSON_ = { description: "Arquivo do Cortecloud", mime: "application/json", extensions: [".json"] };
+/** O nome de cada tabela como aba da planilha, na ordem do plano. */
+const ABAS: Record<Tipo, string> = { compra: "Compra", chapas: "Chapas", corte: "Peças", furacao: "Furação", usinagens: "Usinagens", colisoes: "Colisões" };
 
 /** Bordas de uma linha do plano em letras: "C1 C2 L1". */
 const bordas = (f: { C1: boolean; C2: boolean; L1: boolean; L2: boolean }) => (["C1", "C2", "L1", "L2"] as const).filter((k) => f[k]).join(" ") || "—";
+const reais = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 function PlanoDeCorte({ ctl }: { ctl: Marcenaria }) {
   const [so, setSo] = useState(false);
@@ -789,10 +929,18 @@ function PlanoDeCorte({ ctl }: { ctl: Marcenaria }) {
   const uids = so && ctl.uid && vivos.includes(ctl.uid) ? [ctl.uid] : vivos;
   const rs = uids.map((uid) => ({ uid, prefixo: nomeNo(ctl.estado, uid), resultado: ctl.resultado(uid)! })).filter((x) => x.resultado);
   const varios = rs.length > 1;
+  const compra = ctl.compra;
 
-  const linhas = planoDeCorte(rs.map((x) => ({ prefixo: x.prefixo, pecas: x.resultado.pecas })));
-  const res = resumoMateriais(linhas);
-  const compras = listaDeCompras(rs);
+  const linhas = planoDeCorte(
+    rs.map((x) => ({ prefixo: x.prefixo, pecas: x.resultado.pecas })),
+    compra.preFresagem,
+  );
+  // O encaixe leva algumas dezenas de ms: só refaz quando as peças ou os dados de compra mudam.
+  const chaveEnc = JSON.stringify(linhas.map((l) => [l.material, l.espessura, l.peca, l.modulo, l.comprimentoCorte, l.larguraCorte, l.veio, l.quantidade]));
+  const enc = useMemo(() => encaixeDoPlano(linhas, compra), [chaveEnc, compra]);
+  const fitas = fitasDoPlano(linhas, compra);
+  const ferragens = ferragensDoPlano(listaDeCompras(rs), compra);
+  const custo = custoTotal(enc, fitas, ferragens);
   const furacao = rs.map((x) => ({ prefixo: x.prefixo, furos: furacaoPorPeca(x.resultado) }));
   const usinagens = rs.map((x) => ({ prefixo: x.prefixo, lista: usinagensPorPeca(x.resultado) }));
   const cols = rs.map((x) => ({ prefixo: x.prefixo, colisoes: ctl.colisoesDe(x.uid) }));
@@ -800,73 +948,173 @@ function PlanoDeCorte({ ctl }: { ctl: Marcenaria }) {
   const nUsin = usinagens.reduce((a, g) => a + g.lista.length, 0);
   const nCols = cols.reduce((a, g) => a + g.colisoes.length, 0);
   const nPecas = linhas.reduce((a, l) => a + l.quantidade, 0);
+  const nChapas = enc.reduce((a, m) => a + m.chapas.length, 0);
+  const nNovas = enc.reduce((a, m) => a + m.novas, 0);
+  const naoCabem = enc.flatMap((m) => m.naoCabem.map((p) => ({ m, p })));
 
-  const gerar = (t: Tipo) => {
-    if (t === "corte") return csvCorte(linhas);
-    if (t === "furacao") return csvFuracao(furacao);
-    if (t === "usinagens") return csvUsinagens(rs);
-    if (t === "compras") return csvCompras(compras);
-    if (t === "colisoes") return csvColisoes(cols);
-    return csvMateriais(res);
+  const tabela = (t: Tipo) => {
+    if (t === "compra") return tabCompra(enc, fitas, ferragens);
+    if (t === "chapas") return tabChapas(enc);
+    if (t === "corte") return tabCorte(linhas);
+    if (t === "furacao") return tabFuracao(furacao);
+    if (t === "usinagens") return tabUsinagens(rs);
+    return tabColisoes(cols);
   };
   const base = (ctl.ponte.docName() ?? "projeto").replace(/\.[a-z0-9]+$/i, "");
   const bytes = (s: string) => new TextEncoder().encode(s);
-  const salvar = async (t: Tipo) => {
-    const s = await ctl.ponte.saveFile(`${base}-${ARQUIVOS[t]}.csv`, bytes(gerar(t)), CSV);
+  const salvo = (s: { name: string } | null | undefined) => {
     if (s) ctl.ponte.status(`Salvo: ${s.name}`, "info");
   };
-  const tudo = async () => {
-    const zip = criarZip((Object.keys(ARQUIVOS) as Tipo[]).map((t) => ({ nome: `${base}-${ARQUIVOS[t]}.csv`, dados: gerar(t) })));
-    const s = await ctl.ponte.saveFile(`${base}-marcenaria.zip`, zip, ZIP);
-    if (s) ctl.ponte.status(`Salvo: ${s.name}`, "info");
-  };
+  const salvar = async (t: Tipo) => salvo(await ctl.ponte.saveFile(`${base}-${ARQUIVOS[t]}.csv`, bytes(csv(tabela(t))), CSV));
+  const planilha = async () => salvo(await ctl.ponte.saveFile(`${base}-plano-de-corte.xlsx`, criarXlsx((Object.keys(ABAS) as Tipo[]).map((t) => ({ nome: ABAS[t], linhas: tabela(t) }))), XLSX));
+  const tudo = async () => salvo(await ctl.ponte.saveFile(`${base}-marcenaria.zip`, criarZip((Object.keys(ARQUIVOS) as Tipo[]).map((t) => ({ nome: `${base}-${ARQUIVOS[t]}.csv`, dados: csv(tabela(t)) }))), ZIP));
+  const cc = cortecloud(rs);
+  const paraCortecloud = async () => salvo(await ctl.ponte.saveFile(`${base}-cortecloud.json`, bytes(JSON.stringify(cc.json, null, 2)), JSON_));
+  const desenho = async () => salvo(await ctl.ponte.saveFile(`${base}-chapas.html`, bytes(htmlChapas(`${base}: chapas cortadas`, enc, compra)), HTML));
   const botao = (t: Tipo, rot = "Baixar CSV") => (
     <button type="button" className="mc-ir" disabled={!rs.length} onClick={() => void salvar(t)}>
       {rot}
     </button>
   );
+  const mudar = (f: (c: Compra) => void) => ctl.definirCompra((x) => (f(x), x));
 
   if (!vivos.length) return <p className="note">Nenhum móvel no modelo. Adicione um na aba Adicionar.</p>;
   return (
     <div>
       <p className="note">
-        {vivos.length} móvel(is) no modelo{so ? ", mostrando só o escolhido" : ""}. Cada seção abaixo é uma parte do que levar para a marcenaria ou para a bancada; abra para ver os itens e baixe a planilha de cada uma, ou tudo de uma vez.
+        {vivos.length} móvel(is) no modelo{so ? ", mostrando só o escolhido" : ""}. Cada seção abaixo é uma parte do que levar para a marcenaria ou para a bancada; abra para ver os itens e baixe a planilha de cada uma, ou tudo de uma vez: num .xlsx com uma aba por seção, ou num .zip com um CSV por seção.
       </p>
       <label className="mc-check">
         <input type="checkbox" checked={so} onChange={(e) => setSo(e.target.checked)} disabled={!ctl.uid} /> Só o móvel escolhido
       </label>
       <div className="mc-botoes">
-        <button type="button" className="mc-primario" disabled={!rs.length} onClick={() => void tudo()}>
-          Baixar tudo (.zip)
+        <button type="button" className="mc-primario" disabled={!rs.length} onClick={() => void planilha()}>
+          Planilha (.xlsx)
+        </button>
+        <button type="button" disabled={!rs.length} onClick={() => void tudo()}>
+          CSVs (.zip)
+        </button>
+        <button type="button" disabled={!nChapas} onClick={() => void desenho()}>
+          Chapas para imprimir
+        </button>
+        <button type="button" disabled={!rs.length} onClick={() => void paraCortecloud()}>
+          Cortecloud (.json)
         </button>
       </div>
 
-      <Secao titulo={`Chapas e fitas (${res.chapas.length} chapa${res.chapas.length === 1 ? "" : "s"}, ${res.fitas.length} fita${res.fitas.length === 1 ? "" : "s"})`} aberta>
-        <p className="note">O que comprar de material: a área de cada chapa (soma das peças acabadas, sem a perda do corte; conte de 10 a 20% a mais) e os metros de cada fita de borda.</p>
-        <table className="mc-tabela">
-          <tbody>
-            {res.chapas.map((c) => (
-              <tr key={c.material}>
-                <td>{c.material}</td>
-                <td className="mc-num">{c.pecas} pç</td>
-                <td className="mc-num">{mm(c.m2)} m²</td>
-              </tr>
-            ))}
-            {res.fitas.map((f) => (
-              <tr key={f.fita}>
-                <td>Fita {f.fita}</td>
-                <td />
-                <td className="mc-num">{mm(f.metros)} m</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {botao("materiais")}
+      <Secao titulo={`Compra (${plural(nNovas, "chapa", "chapas")}${custo.total ? ` · ${reais(custo.total)}` : ""})`} aberta>
+        <p className="note">
+          O que comprar: as chapas inteiras que o encaixe das peças pede (já contando a serra, o refilo e os retalhos que você tem), os rolos de fita e as caixas de ferragem. Clique num item para mudar o tamanho, o preço ou a embalagem dele; o padrão (chapa, serra, refilo, fita) fica em Oficina → Compra e corte. Valem para todos os projetos neste navegador.
+        </p>
+        {naoCabem.length ? (
+          <p className="mc-aviso">
+            ⚠ Não cabem na chapa: {naoCabem.map(({ m, p }) => `${p.peca} ${mm(p.comprimento)} × ${mm(p.largura)} (${m.material})`).join("; ")}. Use uma chapa maior para esse material.
+          </p>
+        ) : null}
+        {enc.map((m) => (
+          <details key={m.material} className="mc-sub">
+            <summary>
+              {m.novas ? `${plural(m.novas, "chapa", "chapas")} ` : ""}
+              {m.material}
+              <small>
+                {" "}
+                · {m.chapa.comprimento} × {m.chapa.largura}
+                {m.retalhosUsados ? ` · + ${plural(m.retalhosUsados, "retalho", "retalhos")}` : ""} · aproveitamento {pct(m.aproveitamento)}
+                {m.custo ? ` · ${reais(m.custo)}` : ""}
+              </small>
+            </summary>
+            <ChapaDoMaterial c={compra} m={m} mudar={mudar} />
+          </details>
+        ))}
+        {fitas.map((f) => (
+          <details key={f.fita} className="mc-sub">
+            <summary>
+              {plural(f.rolos, "rolo", "rolos")} de fita {f.fita}
+              <small>
+                {" "}
+                · {mm(f.metros)} m em {f.bordas} bordas · rolo de {f.rolo} m{f.custo ? ` · ${reais(f.custo)}` : ""}
+              </small>
+            </summary>
+            <Campo rot="Rolo">
+              <Numero valor={f.rolo} unidade="m" aoMudar={(v) => mudar((x) => void (x.fitas[f.fita] = { ...x.fitas[f.fita], rolo: v }))} />
+            </Campo>
+            <Campo rot="Preço do rolo">
+              <Numero valor={f.preco} unidade="R$" casas={2} aoMudar={(v) => mudar((x) => void (x.fitas[f.fita] = { ...x.fitas[f.fita], preco: v }))} />
+            </Campo>
+          </details>
+        ))}
+        {ferragens.map((i) => {
+          const tubo = i.unidade === "mm";
+          const emb = i.embalagem ? (tubo ? `barra de ${mm(i.embalagem / 1000)} m` : `caixa de ${i.embalagem}`) : tubo ? "metro" : "unidade";
+          return (
+            <details key={i.id + (i.codigo ?? "")} className="mc-sub">
+              <summary>
+                {i.embalagem ? `${i.comprar} × ${emb}` : tubo ? `${mm(i.comprar)} m` : i.comprar} {i.item}
+                <small>
+                  {" "}
+                  · usa {tubo ? `${mm(i.quantidade / 1000)} m` : i.quantidade}
+                  {i.sobra ? `, sobram ${tubo ? `${mm(i.sobra / 1000)} m` : i.sobra}` : ""}
+                  {i.codigo ? ` · ${String(i.codigo)}` : ""}
+                  {i.custo ? ` · ${reais(i.custo)}` : ""}
+                </small>
+              </summary>
+              <Campo rot={tubo ? "Vende em barra de" : "Vende em caixa de"} dica={tubo ? "Comprimento da barra; 0 para comprar por metro." : "Unidades por caixa ou pacote (um par: 2); 0 para comprar avulso."}>
+                {tubo ? (
+                  <NumeroMm valor={i.embalagem} aoMudar={(v) => mudar((x) => void (x.ferragens[i.id] = { ...x.ferragens[i.id], embalagem: v }))} />
+                ) : (
+                  <Numero valor={i.embalagem} unidade="un" casas={0} aoMudar={(v) => mudar((x) => void (x.ferragens[i.id] = { ...x.ferragens[i.id], embalagem: v }))} />
+                )}
+              </Campo>
+              <Campo rot={`Preço por ${emb.replace(/ de .*/, "")}`}>
+                <Numero valor={i.preco} unidade="R$" casas={2} aoMudar={(v) => mudar((x) => void (x.ferragens[i.id] = { ...x.ferragens[i.id], preco: v }))} />
+              </Campo>
+            </details>
+          );
+        })}
+        <p>
+          <b>Total: {reais(custo.total)}</b>
+          {custo.semPreco.length ? <small className="mc-herdado"> · sem preço: {custo.semPreco.join(", ")}</small> : null}
+        </p>
+        {botao("compra")}
+      </Secao>
+
+      <Secao titulo={`Chapas cortadas (${nChapas})`}>
+        <p className="note">
+          O encaixe das peças em cada chapa, em cortes de guilhotina (cada corte atravessa a chapa ou a sobra inteira, como na esquadrejadeira ou na seccionadora). A tracejada é o refilo; em verde, as sobras que valem guardar. Passe o mouse numa peça para ver o nome e a medida; "Chapas para imprimir" tem tudo escrito, chapa por chapa. As medidas são as de corte, já com o desconto da fita.
+        </p>
+        {enc.map((m) => {
+          let i = 0;
+          return m.chapas.map((ch) => {
+            i++;
+            const numeros = new Map<PecaChapa, number>(ch.colocacoes.map((p, j) => [p.peca, j + 1]));
+            return (
+              <div key={`${m.material}-${i}`} className="mc-chapa">
+                <small>
+                  <b>{m.material}</b> {ch.retalho ? "· retalho " : ""}
+                  {i}/{m.chapas.length} · {ch.comprimento} × {ch.largura} · {plural(ch.colocacoes.length, "peça", "peças")} · {pct(ch.aproveitamento)}
+                  {ch.sobras.length ? ` · sobra ${ch.sobras.map((s) => `${Math.round(s.c)} × ${Math.round(s.l)}`).join(", ")}` : ""}
+                </small>
+                <div className="mc-desenho" dangerouslySetInnerHTML={{ __html: svgChapa(ch, { numeros }) }} />
+                <details className="mc-sub">
+                  <summary>Peças desta chapa</summary>
+                  <ol className="mc-lista">
+                    {ch.colocacoes.map((p, j) => (
+                      <li key={j}>
+                        {p.peca.peca} <small>· {mm(p.peca.comprimento)} × {mm(p.peca.largura)}{p.girada ? " (girada)" : ""}{varios ? ` · ${p.peca.modulo}` : ""}</small>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </div>
+            );
+          });
+        })}
+        {botao("chapas")}
       </Secao>
 
       <Secao titulo={`Peças para cortar (${nPecas})`}>
         <p className="note">
-          A lista de corte: cada peça com material, medida acabada e medida de corte. A medida de corte já desconta a espessura da fita nas bordas que levam fita. Bordas: C1 e C2 são as do comprimento, L1 e L2 as das pontas (largura). ↕ marca as peças com veio no comprimento. Para o encaixe das peças nas chapas (nesting), use a aba Cut list do Sawhorse.
+          A lista de corte: cada peça com material, medida acabada e medida de corte. A medida de corte já desconta a espessura da fita nas bordas que levam fita{compra.preFresagem ? ` e soma ${mm(compra.preFresagem)} mm de pré-fresagem por borda` : ""}. Bordas: C1 e C2 são as do comprimento, L1 e L2 as das pontas (largura). ↕ marca as peças com veio no comprimento.
         </p>
         <table className="mc-tabela">
           <thead>
@@ -901,26 +1149,25 @@ function PlanoDeCorte({ ctl }: { ctl: Marcenaria }) {
         {botao("corte")}
       </Secao>
 
-      <Secao titulo={`Ferragens (${compras.length} itens)`}>
-        <p className="note">Tudo o que se compra além da chapa: minifix, cavilhas, parafusos, dobradiças, corrediças, puxadores, tubos (em metros). O código é o do fabricante, quando o móvel informa.</p>
-        {compras.length ? (
-          <table className="mc-tabela">
-            <tbody>
-              {compras.map((i) => (
-                <tr key={i.id + (i.codigo ?? "")}>
-                  <td className="mc-num">{i.unidade === "mm" ? `${mm(i.quantidade / 1000)} m` : i.quantidade}</td>
-                  <td>
-                    {i.item}
-                    {i.codigo ? <small> · {String(i.codigo)}</small> : null}
-                  </td>
-                </tr>
+      <Secao titulo={`Cortecloud (${plural(cc.json.parts.length, "linha", "linhas")}${cc.avisos.length ? ` · ⚠ ${cc.avisos.length}` : ""})`}>
+        <p className="note">
+          O arquivo para importar no Cortecloud ("Serviço Completo" → "Carregar arquivo Cortecloud"): cada peça com a medida acabada, as fitas de cada borda, a furação de face e de borda e os rasgos, já prontos para a produção. Peças iguais (mesma medida, fitas e furação) vão numa linha só, com a quantidade. Na importação, o Cortecloud pede para ligar cada material ("{enc[0]?.material ?? "Branco 15mm"}") e cada fita às chapas e fitas dele. A função de cada peça é uma das do Cortecloud (Lateral Direita, Base, Porta...; frentes de gaveta vão como Porta e fundos como Divisória, que lá não têm função própria) e o complemento diz o móvel e a aplicação ("Armário [mv5] · Gaveta"). A face interna de cada peça é a das ferragens; os rasgos ficam do lado C2.
+        </p>
+        {cc.avisos.length ? (
+          <>
+            <p className="note">O que o formato do Cortecloud não representa e foi levado de outro jeito (ou deixado de fora):</p>
+            <ul className="mc-lista">
+              {cc.avisos.map((a, i) => (
+                <li key={i}>
+                  <small>{a}</small>
+                </li>
               ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="note">Nenhuma ferragem.</p>
-        )}
-        {botao("compras")}
+            </ul>
+          </>
+        ) : null}
+        <button type="button" className="mc-ir" disabled={!rs.length} onClick={() => void paraCortecloud()}>
+          Baixar o .json
+        </button>
       </Secao>
 
       <Secao titulo={`Furação (${nFuros} furos)`}>
@@ -934,7 +1181,7 @@ function PlanoDeCorte({ ctl }: { ctl: Marcenaria }) {
       </Secao>
 
       <Secao titulo={`Usinagens (${nUsin})`}>
-        <p className="note">Rasgos e rebaixos feitos com serra ou tupia, quase sempre para o fundo ou para o fundo da gaveta entrar. Medidas em mm; a posição é a partir do canto da peça.</p>
+        <p className="note">Rasgos e rebaixos feitos com serra ou tupia, quase sempre para o fundo ou para o fundo da gaveta entrar, e recortes na borda para outra peça passar (o batente pela base do maleiro, por exemplo). Medidas em mm; a posição é a partir do canto da peça.</p>
         {nUsin ? (
           <table className="mc-tabela">
             <thead>
@@ -1054,7 +1301,104 @@ function Secao({ titulo, aberta, children }: { titulo: string; aberta?: boolean;
   );
 }
 
-function NumeroMm({ valor, aoMudar, desativado }: { valor: number; aoMudar: (v: number) => void; desativado?: boolean }) {
+/** Tamanho, veio e preço da chapa de um material, e os retalhos dele. */
+function ChapaDoMaterial({ c, m, mudar }: { c: Compra; m: EncaixeMaterial; mudar: (f: (c: Compra) => void) => void }) {
+  const ch = chapaDe(c, m.material);
+  const proprio = !!c.chapas[m.material];
+  const [novo, setNovo] = useState({ comprimento: 0, largura: 0, quantidade: 1 });
+  const por = (k: "comprimento" | "largura" | "veio" | "preco", v: number | boolean) => mudar((x) => void (x.chapas[m.material] = { ...x.chapas[m.material], [k]: v }));
+  const retalhos = c.retalhos.map((r, i) => ({ r, i })).filter(({ r }) => r.material === m.material);
+  return (
+    <div>
+      <Campo rot="Comprimento">
+        <NumeroMm valor={ch.comprimento} aoMudar={(v) => por("comprimento", v)} />
+      </Campo>
+      <Campo rot="Largura">
+        <NumeroMm valor={ch.largura} aoMudar={(v) => por("largura", v)} />
+      </Campo>
+      <Campo rot="Tem veio no comprimento">
+        <input type="checkbox" checked={ch.veio} onChange={(e) => por("veio", e.target.checked)} />
+      </Campo>
+      <Campo rot="Preço da chapa">
+        <Numero valor={ch.preco} unidade="R$" casas={2} aoMudar={(v) => por("preco", v)} />
+      </Campo>
+      {proprio ? (
+        <button type="button" className="mc-ir" onClick={() => mudar((x) => void delete x.chapas[m.material])}>
+          ↺ Usar a chapa padrão da oficina
+        </button>
+      ) : null}
+      <p className="note">
+        Retalhos de {m.material} que você tem (entram antes de abrir chapa nova){m.retalhosUsados ? `; este plano usa ${m.retalhosUsados}` : ""}:
+      </p>
+      {retalhos.length ? (
+        <ul className="mc-lista">
+          {retalhos.map(({ r, i }) => (
+            <li key={i}>
+              {r.quantidade} × {mm(r.comprimento)} × {mm(r.largura)}{" "}
+              <button type="button" className="mc-ir" title="Tirar da lista" onClick={() => mudar((x) => void x.retalhos.splice(i, 1))}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mc-retalho">
+        <Numero valor={novo.quantidade} unidade="×" casas={0} aoMudar={(v) => setNovo({ ...novo, quantidade: v })} />
+        <NumeroMm valor={novo.comprimento} aoMudar={(v) => setNovo({ ...novo, comprimento: v })} />
+        <NumeroMm valor={novo.largura} aoMudar={(v) => setNovo({ ...novo, largura: v })} />
+        <button
+          type="button"
+          disabled={!(novo.comprimento > 0 && novo.largura > 0 && novo.quantidade > 0)}
+          onClick={() => {
+            mudar((x) => void x.retalhos.push({ material: m.material, ...novo }));
+            setNovo({ comprimento: 0, largura: 0, quantidade: 1 });
+          }}
+        >
+          Adicionar retalho
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Um campo com rótulo (e uma explicação ao passar o mouse). */
+function Campo({ rot, dica, children }: { rot: string; dica?: string; children: ReactNode }) {
+  return (
+    <label className="mc-campo" title={dica}>
+      <span>
+        {rot}
+        {dica ? <small className="mc-dica">?</small> : null}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+/** Uma lista de números escrita com vírgulas ("22, 35, 45"). */
+function TextoLista({ valor, aoMudar }: { valor: number[]; aoMudar: (v: number[]) => void }) {
+  const [txt, setTxt] = useState<string | null>(null);
+  const confirmar = () => {
+    if (txt === null) return;
+    const v = txt
+      .split(/[;,\s]+/)
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n > 0);
+    setTxt(null);
+    if (v.length) aoMudar(v);
+  };
+  return (
+    <span className="mc-mm">
+      <input value={txt ?? valor.join(", ")} onChange={(e) => setTxt(e.target.value)} onBlur={confirmar} onKeyDown={(e) => e.key === "Enter" && confirmar()} />
+      mm
+    </span>
+  );
+}
+
+function NumeroMm(props: { valor: number; aoMudar: (v: number) => void; desativado?: boolean }) {
+  return <Numero {...props} unidade="mm" />;
+}
+
+function Numero({ valor, aoMudar, desativado, unidade, casas = 1 }: { valor: number; aoMudar: (v: number) => void; desativado?: boolean; unidade: string; casas?: number }) {
   const [txt, setTxt] = useState<string | null>(null);
   const confirmar = () => {
     if (txt === null) return;
@@ -1067,7 +1411,7 @@ function NumeroMm({ valor, aoMudar, desativado }: { valor: number; aoMudar: (v: 
       <input
         inputMode="decimal"
         disabled={desativado}
-        value={txt ?? String(Math.round(valor * 10) / 10)}
+        value={txt ?? String(Math.round(valor * 10 ** casas) / 10 ** casas)}
         onChange={(e) => setTxt(e.target.value)}
         onBlur={confirmar}
         onKeyDown={(e) => {
@@ -1075,7 +1419,7 @@ function NumeroMm({ valor, aoMudar, desativado }: { valor: number; aoMudar: (v: 
           if (e.key === "Escape") setTxt(null);
         }}
       />
-      mm
+      {unidade}
     </span>
   );
 }

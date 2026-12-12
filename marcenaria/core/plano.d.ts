@@ -32,16 +32,22 @@ export function materialDaPeca(p: Peca): {
  *   comprimento: number, largura: number, veio: boolean, fitas: { C1: boolean, C2: boolean, L1: boolean, L2: boolean },
  *   fita: string, espessuraFita: number, comprimentoCorte: number, larguraCorte: number, quantidade: number, chaves: string[] }} LinhaCorte
  */
-/** @param {Peca} p @param {string} [prefixo] @returns {LinhaCorte} */
-export function linhaDeCorte(p: Peca, prefixo?: string): LinhaCorte;
+/**
+ * @param {Peca} p @param {string} [prefixo]
+ * @param {number} [preFresagem] o que a coladeira de borda tira antes de colar a fita (mm por
+ *   borda): a peça é cortada maior por isso.
+ * @returns {LinhaCorte}
+ */
+export function linhaDeCorte(p: Peca, prefixo?: string, preFresagem?: number): LinhaCorte;
 /**
  * O plano de corte: peças iguais (mesmo nome, material, medidas e fitas) somadas.
- * @param {{ prefixo: string, pecas: Peca[] }[]} grupos @returns {LinhaCorte[]}
+ * @param {{ prefixo: string, pecas: Peca[] }[]} grupos @param {number} [preFresagem] ver linhaDeCorte
+ * @returns {LinhaCorte[]}
  */
 export function planoDeCorte(grupos: {
     prefixo: string;
     pecas: Peca[];
-}[]): LinhaCorte[];
+}[], preFresagem?: number): LinhaCorte[];
 /**
  * Um furo nas coordenadas da peça, como se marca na bancada: em que face entra (face
  * superior/inferior, ou a borda C1, C2, L1, L2) e a posição nela (a partir do canto do
@@ -69,14 +75,12 @@ export function listaDeCompras(rs: {
 /** @param {(string | number | boolean | null | undefined)[][]} linhas */
 export function csv(linhas: (string | number | boolean | null | undefined)[][]): string;
 /** @param {LinhaCorte[]} linhas */
-export function csvCorte(linhas: LinhaCorte[]): string;
+export function tabCorte(linhas: LinhaCorte[]): (string | number | boolean)[][];
 /** @param {{ prefixo: string, furos: FuroLocal[] }[]} grupos */
-export function csvFuracao(grupos: {
+export function tabFuracao(grupos: {
     prefixo: string;
     furos: FuroLocal[];
-}[]): string;
-/** @param {ReturnType<typeof listaDeCompras>} itens */
-export function csvCompras(itens: ReturnType<typeof listaDeCompras>): string;
+}[]): (string | number | boolean)[][];
 /**
  * Uma usinagem (rasgo ou rebaixo) nas medidas da peça: posição a partir do canto mínimo dela,
  * medidas, e para que serve (a peça que entra nela).
@@ -86,33 +90,15 @@ export function csvCompras(itens: ReturnType<typeof listaDeCompras>): string;
 /** @param {Resultado} r @returns {UsinagemLocal[]} */
 export function usinagensPorPeca(r: Resultado): UsinagemLocal[];
 /** Usinagens (rasgos e rebaixos) nas coordenadas da peça. @param {{ prefixo: string, resultado: Resultado }[]} rs */
-export function csvUsinagens(rs: {
+export function tabUsinagens(rs: {
     prefixo: string;
     resultado: Resultado;
-}[]): string;
+}[]): (string | number)[][];
 /** @param {{ prefixo: string, colisoes: import("./colisoes.js").Colisao[] }[]} grupos */
-export function csvColisoes(grupos: {
+export function tabColisoes(grupos: {
     prefixo: string;
     colisoes: import("./colisoes.js").Colisao[];
-}[]): string;
-/**
- * O que comprar de chapa e fita: área por material (medida acabada, sem perda de corte) e
- * metros de fita por tipo.
- * @param {LinhaCorte[]} linhas
- */
-export function resumoMateriais(linhas: LinhaCorte[]): {
-    chapas: {
-        material: string;
-        pecas: number;
-        m2: number;
-    }[];
-    fitas: {
-        fita: string;
-        metros: number;
-    }[];
-};
-/** @param {ReturnType<typeof resumoMateriais>} r */
-export function csvMateriais(r: ReturnType<typeof resumoMateriais>): string;
+}[]): (string | number)[][];
 /**
  * O material das bordas com fita de uma peça ("Fita Branco 0,4mm"), ou null sem fita. A cor
  * real é a do acabamento um pouco mais escura (a borda aparece de leve); com `destacar`, laranja.
